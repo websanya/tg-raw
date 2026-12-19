@@ -1,14 +1,18 @@
 [package]
 name = "tg-raw"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
-description = "Thin raw Telegram Bot API 9.2-10.5 shim over reqwest + teloxide types (ephemeral messages, styled buttons, StyledBot adaptor, member tags)"
+description = "Teloxide-idiomatic Rust shim for Telegram Bot API 9.2-10.5 (ephemeral messages, native drafts/streaming, member tags, styled buttons, StyledBot adaptor)"
 repository = "https://github.com/websanya/tg-raw"
 license = "MIT"
 rust-version = "1.94"
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[features]
+default = []
+throttle = ["teloxide/throttle"]
 
 [dependencies]
 anyhow = "1"

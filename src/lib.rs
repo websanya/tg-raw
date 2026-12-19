@@ -82,73 +82,32 @@ impl RawObserver for NoopObserver {
     fn on_error(&self, _method: &str, _err: &RequestError) {}
 }
 
-/// Failure of a raw Bot API call: HTTP status (when a response was received) plus
-/// the matching [`teloxide::RequestError`] with all URLs stripped.
-#[derive(Debug)]
-pub struct RawTelegramError {
-    pub http_status: Option<u16>,
-    pub request_error: RequestError,
-}
-
-impl fmt::Display for RawTelegramError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "telegram raw call failed (status={:?}): {}",
-            self.http_status, self.request_error
-        )
-    }
-}
-
-impl std::error::Error for RawTelegramError {}
-
-impl RawTelegramError {
-    /// True for transient failures (429, network/IO, 5xx) that are safe to retry later;
-    /// permanent 4xx and JSON decode failures return `false`.
-    pub fn is_retryable(&self) -> bool {
-        matches!(
-            &self.request_error,
-            RequestError::RetryAfter(_) | RequestError::Network(_) | RequestError::Io(_)
-        ) || self.http_status.is_some_and(|status| status >= 500)
-    }
-
-    /// True when Telegram rejected a 400 request specifically because ephemeral messages
-    /// are not supported (excluding entity-parsing errors).
-    pub fn is_unsupported_ephemeral(&self) -> bool {
-        if self.http_status != Some(400) {
-            return false;
-        }
-        let RequestError::Api(ApiError::Unknown(desc)) = &self.request_error else {
-            return false;
-        };
-        let lower = desc.to_ascii_lowercase();
-        !lower.contains("parse entities")
-            && (lower.contains("ephemeral") || lower.contains("not supported"))
-    }
-
-    /// True when Telegram rejected a request because the Bot API method does not exist
-    /// (HTTP 404 or an explicit "method not found" / "unknown method" error; never matches
-    /// unrelated 400 errors like "chat not found" or "message thread not found").
-    pub fn is_unsupported_method(&self) -> bool {
-        if self.http_status == Some(404) {
-            return true;
-        }
-        let RequestError::Api(ApiError::Unknown(desc)) = &self.request_error else {
-            return false;
-        };
-        let lower = desc.to_ascii_lowercase();
-        lower.contains("method not found") || lower.contains("unknown method")
-    }
-}
-
 pub mod adaptor;
 pub mod buttons;
+pub mod errors;
+pub mod payloads;
+pub mod requests;
+pub mod types;
 
 pub use adaptor::{ButtonPolicy, NoopButtonPolicy, StyledBot, StyledRequest};
 pub use buttons::{
     ButtonAppearance, ButtonRole, ButtonStyle, ButtonStylePreset, ButtonTheme, DecorateOptions,
     DisabledButton, decorate_inline_keyboard, decorate_inline_keyboard_value,
     decorate_inline_query_result_value, decorate_reply_keyboard_value, strip_leading_emoji,
+};
+pub use errors::RawTelegramError;
+pub use payloads::{
+    DeleteEphemeralMessage, DeleteEphemeralMessageSetters, EditEphemeralMessageCaption,
+    EditEphemeralMessageCaptionSetters, EditEphemeralMessageReplyMarkup,
+    EditEphemeralMessageReplyMarkupSetters, EditEphemeralMessageText,
+    EditEphemeralMessageTextSetters, GetChatMemberExt, GetChatMemberExtSetters,
+    SendEphemeralMessage, SendEphemeralMessageSetters, SendMessageDraft, SendMessageDraftSetters,
+    SetChatMemberTag, SetChatMemberTagSetters,
+};
+pub use requests::{BotApi10Ext, RawRequest};
+pub use types::{
+    ChatMemberExt, ChatMemberTagInfo, DraftId, EphemeralMessageId, EphemeralMessageParameters,
+    SentEphemeralMessage,
 };
 
 /// Serializes a `teloxide` [`InlineKeyboardMarkup`] to JSON and attaches `"style"`
@@ -160,76 +119,6 @@ pub fn style_keyboard(
     decorate_inline_keyboard(kb, DecorateOptions::default(), |button| {
         ButtonAppearance::default().with_style(rule(button))
     })
-}
-
-/// Bot API 10.5 `EphemeralMessageParameters` for `sendMessage`.
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct EphemeralMessageParameters {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub receiver_user_id: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub callback_query_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub replace_callback_query_message: Option<bool>,
-}
-
-/// Bot API 10.5 `sendMessageDraft` payload (private chats only).
-///
-/// Passing `text: Some(String::new())` serializes `"text": ""`, which tells Telegram to display
-/// its native `"Thinking..."` placeholder until replaced or persisted via `sendMessage`.
-#[derive(Debug, Clone, Serialize)]
-pub struct SendMessageDraft {
-    pub chat_id: i64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub message_thread_id: Option<i32>,
-    pub draft_id: std::num::NonZeroI64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub text: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub parse_mode: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub can_stop: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub keep_on_stop: Option<bool>,
-}
-
-/// Minimal `Message` projection returned by raw `sendMessage`.
-#[derive(Debug, Deserialize)]
-pub struct SentRawMessage {
-    pub message_id: i32,
-    #[serde(default)]
-    pub is_ephemeral: bool,
-}
-
-/// Normalized `getChatMember` answer including Bot API 9.5+ `tag` and `can_manage_tags`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RawChatMemberInfo {
-    pub status: String,
-    pub tag: Option<String>,
-    pub can_manage_tags: bool,
-}
-
-#[derive(Deserialize)]
-struct RawChatMemberWire {
-    status: String,
-    #[serde(default)]
-    tag: Option<String>,
-    #[serde(default)]
-    can_manage_tags: Option<bool>,
-}
-
-impl From<RawChatMemberWire> for RawChatMemberInfo {
-    fn from(member: RawChatMemberWire) -> Self {
-        let clean_tag = member
-            .tag
-            .map(|t| t.trim().to_owned())
-            .filter(|t| !t.is_empty());
-        Self {
-            can_manage_tags: member.status == "creator" || member.can_manage_tags.unwrap_or(false),
-            status: member.status,
-            tag: clean_tag,
-        }
-    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -290,6 +179,10 @@ impl TgRaw {
             token: RedactedToken(Arc::from(token.into())),
             obs,
         }
+    }
+
+    pub(crate) fn notify_observer(&self, method: &str, err: &RequestError) {
+        self.obs.on_error(method, err);
     }
 
     fn make_error(
@@ -433,141 +326,6 @@ impl TgRaw {
         };
 
         Err(self.make_error(method, Some(http_status), request_error, observe))
-    }
-
-    /// Raw `sendMessage` with HTML parse mode, disabled link preview, optional forum topic,
-    /// reply parameters, styled `reply_markup`, and Bot API 10.2+ `ephemeral_message_parameters`.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn send_message_html(
-        &self,
-        chat_id: i64,
-        thread_id: Option<i32>,
-        html: &str,
-        reply_markup: Option<Value>,
-        reply_to_message_id: Option<i32>,
-        ephemeral: Option<EphemeralMessageParameters>,
-        timeout: Duration,
-    ) -> Result<SentRawMessage, RawTelegramError> {
-        let mut payload = json!({
-            "chat_id": chat_id,
-            "text": html,
-            "parse_mode": "HTML",
-            "link_preview_options": { "is_disabled": true },
-        });
-        if let Some(tid) = thread_id {
-            payload["message_thread_id"] = json!(tid);
-        }
-        if let Some(kb) = reply_markup {
-            payload["reply_markup"] = kb;
-        }
-        if let Some(reply_id) = reply_to_message_id {
-            payload["reply_parameters"] = json!({
-                "message_id": reply_id,
-                "allow_sending_without_reply": true,
-            });
-        }
-        if let Some(eph) = ephemeral {
-            payload["ephemeral_message_parameters"] = json!(eph);
-        }
-        self.call("sendMessage", &payload, timeout).await
-    }
-
-    /// Raw `editMessageReplyMarkup` (preserves Bot API 10.x button `style` fields).
-    pub async fn edit_message_reply_markup(
-        &self,
-        chat_id: i64,
-        message_id: i32,
-        reply_markup: Value,
-        timeout: Duration,
-    ) -> Result<Value, RawTelegramError> {
-        let payload = json!({
-            "chat_id": chat_id,
-            "message_id": message_id,
-            "reply_markup": reply_markup,
-        });
-        self.call("editMessageReplyMarkup", &payload, timeout).await
-    }
-
-    /// Bot API 10.5 `editEphemeralMessageText`.
-    pub async fn edit_ephemeral_message_text(
-        &self,
-        chat_id: i64,
-        receiver_user_id: u64,
-        ephemeral_message_id: i32,
-        html: &str,
-        reply_markup: Option<Value>,
-        timeout: Duration,
-    ) -> Result<bool, RawTelegramError> {
-        let mut payload = json!({
-            "chat_id": chat_id,
-            "receiver_user_id": receiver_user_id,
-            "ephemeral_message_id": ephemeral_message_id,
-            "text": html,
-            "parse_mode": "HTML",
-            "link_preview_options": { "is_disabled": true },
-        });
-        if let Some(kb) = reply_markup {
-            payload["reply_markup"] = kb;
-        }
-        self.call("editEphemeralMessageText", &payload, timeout)
-            .await
-    }
-
-    /// Bot API 10.5 `deleteEphemeralMessage`.
-    pub async fn delete_ephemeral_message(
-        &self,
-        chat_id: i64,
-        receiver_user_id: u64,
-        ephemeral_message_id: i32,
-        timeout: Duration,
-    ) -> Result<bool, RawTelegramError> {
-        let payload = json!({
-            "chat_id": chat_id,
-            "receiver_user_id": receiver_user_id,
-            "ephemeral_message_id": ephemeral_message_id,
-        });
-        self.call("deleteEphemeralMessage", &payload, timeout).await
-    }
-
-    /// Raw `getChatMember` including `tag` and `can_manage_tags` (Bot API 9.5+).
-    pub async fn get_chat_member(
-        &self,
-        chat_id: i64,
-        user_id: u64,
-        timeout: Duration,
-    ) -> Result<RawChatMemberInfo, RawTelegramError> {
-        let payload = json!({
-            "chat_id": chat_id,
-            "user_id": user_id,
-        });
-        let wire: RawChatMemberWire = self.call("getChatMember", &payload, timeout).await?;
-        Ok(wire.into())
-    }
-
-    /// Bot API 10.5 `sendMessageDraft` (private chats only; 30s ephemeral preview).
-    pub async fn send_message_draft(
-        &self,
-        params: &SendMessageDraft,
-        timeout: Duration,
-    ) -> Result<bool, RawTelegramError> {
-        self.call("sendMessageDraft", params, timeout).await
-    }
-
-    /// Bot API 9.5+ `setChatMemberTag` (empty string clears the tag).
-    pub async fn set_chat_member_tag(
-        &self,
-        chat_id: i64,
-        user_id: u64,
-        tag: &str,
-        timeout: Duration,
-    ) -> Result<(), RawTelegramError> {
-        let payload = json!({
-            "chat_id": chat_id,
-            "user_id": user_id,
-            "tag": tag,
-        });
-        let _: Value = self.call("setChatMemberTag", &payload, timeout).await?;
-        Ok(())
     }
 }
 
@@ -956,16 +714,8 @@ mod tests {
 
     #[tokio::test]
     async fn send_message_draft_serializes_empty_placeholder_and_omits_none_fields() {
-        let params = SendMessageDraft {
-            chat_id: 123456,
-            message_thread_id: None,
-            draft_id: std::num::NonZeroI64::new(42).unwrap(),
-            text: Some(String::new()),
-            parse_mode: None,
-            can_stop: None,
-            keep_on_stop: None,
-        };
-        let serialized = serde_json::to_value(&params).unwrap();
+        let payload = SendMessageDraft::new(ChatId(123456), DraftId::new(42).unwrap()).text("");
+        let serialized = serde_json::to_value(&payload).unwrap();
         assert_eq!(serialized["chat_id"], 123456);
         assert_eq!(serialized["draft_id"], 42);
         assert_eq!(serialized["text"], "");
@@ -986,11 +736,70 @@ mod tests {
             "123456:FAKE_TOKEN".to_owned(),
             Arc::new(NoopObserver),
         );
-        let ok = raw
-            .send_message_draft(&params, Duration::from_secs(5))
+        let _ok = raw
+            .send_message_draft(ChatId(123456), DraftId::new(42).unwrap())
+            .text("")
+            .timeout(Duration::from_secs(5))
             .await
             .expect("send_message_draft should succeed");
-        assert!(ok);
         assert_eq!(hits.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn sent_ephemeral_message_detects_ephemeral_by_id() {
+        let eph: SentEphemeralMessage = serde_json::from_value(json!({
+            "message_id": 0,
+            "ephemeral_message_id": 77,
+            "receiver_user": { "id": 1001, "is_bot": false, "first_name": "Alex" }
+        }))
+        .unwrap();
+        assert!(eph.is_ephemeral());
+        assert_eq!(eph.ephemeral_message_id, Some(EphemeralMessageId(77)));
+        assert_eq!(eph.message_id, teloxide::types::MessageId(0));
+
+        let regular: SentEphemeralMessage = serde_json::from_value(json!({
+            "message_id": 55
+        }))
+        .unwrap();
+        assert!(!regular.is_ephemeral());
+        assert_eq!(regular.message_id, teloxide::types::MessageId(55));
+    }
+
+    #[test]
+    fn chat_member_ext_deserializes_tag_and_can_manage_tags() {
+        let member: ChatMemberExt = serde_json::from_value(json!({
+            "status": "member",
+            "tag": "  токсик  ",
+            "user": { "id": 42, "is_bot": false, "first_name": "Bob" }
+        }))
+        .unwrap();
+        assert_eq!(member.tag(), Some("токсик"));
+        assert!(!member.is_privileged());
+        assert!(member.is_present());
+        assert!(!member.can_manage_tags());
+
+        let admin: ChatMemberExt = serde_json::from_value(json!({
+            "status": "administrator",
+            "can_be_edited": true,
+            "is_anonymous": false,
+            "can_manage_chat": true,
+            "can_delete_messages": true,
+            "can_manage_video_chats": false,
+            "can_restrict_members": false,
+            "can_promote_members": false,
+            "can_change_info": false,
+            "can_invite_users": true,
+            "can_post_stories": false,
+            "can_edit_stories": false,
+            "can_delete_stories": false,
+            "can_manage_tags": true,
+            "custom_title": "Модератор",
+            "user": { "id": 7, "is_bot": false, "first_name": "Admin" }
+        }))
+        .unwrap();
+        assert!(admin.is_privileged());
+        assert!(admin.can_manage_tags());
+        assert_eq!(admin.can_be_edited(), Some(true));
+        assert_eq!(admin.custom_title(), Some("Модератор"));
     }
 }

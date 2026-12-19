@@ -25,7 +25,33 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-tg-raw = { git = "https://github.com/websanya/tg-raw.git", tag = "v0.1.0" }
+tg-raw = { git = "https://github.com/websanya/tg-raw.git", tag = "v0.2.0", features = ["throttle"] }
+```
+
+Use `BotApi10Ext` and payload setters identically to `teloxide`:
+
+```rust
+use std::time::Duration;
+use teloxide::types::{ChatId, ParseMode, UserId};
+use tg_raw::payloads::setters::*;
+use tg_raw::{BotApi10Ext, DraftId, EphemeralMessageParameters};
+
+// Native "Thinking..." draft / streaming (private chats)
+bot.send_message_draft(ChatId(uid), DraftId::new(42).unwrap())
+    .text("")
+    .timeout(Duration::from_secs(4))
+    .await?;
+
+// Ephemeral group reply visible only to one user (with automatic StyledBot button styling)
+let sent = bot
+    .send_ephemeral_message(EphemeralMessageParameters::for_user(UserId(uid)), "<b>Only for you</b>")
+    .chat_id(chat_id)
+    .parse_mode(ParseMode::Html)
+    .reply_markup(kb)
+    .await?;
+
+// Member tag (Bot API 9.5+)
+bot.set_chat_member_tag(chat_id, UserId(uid)).tag("токсик").await?;
 ```
 
 Wrap `teloxide::Bot` inside `Throttle<StyledBot>`:

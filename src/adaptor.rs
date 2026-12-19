@@ -110,6 +110,17 @@ impl StyledBot {
         &self.policy
     }
 
+    pub(crate) fn request_timeout(&self) -> Duration {
+        self.timeout
+    }
+
+    pub(crate) fn styling_context(&self) -> crate::requests::StylingContext {
+        crate::requests::StylingContext {
+            policy: Arc::clone(&self.policy),
+            icons_tripped: Arc::clone(&self.icons_tripped),
+        }
+    }
+
     /// Returns whether custom-emoji icons are currently active (configured and not tripped by a 400).
     pub fn icons_active(&self) -> bool {
         self.policy.icons_enabled() && !self.icons_tripped.load(Ordering::Relaxed)
@@ -170,7 +181,7 @@ impl<P: Payload> HasPayload for StyledRequest<P> {
     }
 }
 
-fn is_icon_rejected_error(err: &RequestError) -> bool {
+pub(crate) fn is_icon_rejected_error(err: &RequestError) -> bool {
     let RequestError::Api(ApiError::Unknown(desc)) = err else {
         return false;
     };
@@ -417,7 +428,7 @@ macro_rules! impl_styled_media_request {
     };
 }
 
-fn decorate_standard_chat_payload(
+pub(crate) fn decorate_standard_chat_payload(
     body: &mut Value,
     policy: &dyn ButtonPolicy,
     opts: DecorateOptions,
