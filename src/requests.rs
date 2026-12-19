@@ -19,12 +19,18 @@ use crate::adaptor::{
 use crate::buttons::DecorateOptions;
 use crate::errors::RawTelegramError;
 use crate::payloads::{
-    DeleteEphemeralMessage, EditEphemeralMessageCaption, EditEphemeralMessageReplyMarkup,
-    EditEphemeralMessageText, GetChatMemberExt, SendEphemeralMessage, SendMessageDraft,
-    SetChatMemberTag,
+    AnswerGuestQuery, DeleteEphemeralMessage, EditEphemeralMessageCaption,
+    EditEphemeralMessageReplyMarkup, EditEphemeralMessageText, GetChatMemberExt, GetMeFullInfo,
+    SendEphemeralMessage, SendMessageDraft, SendPollExt, SetChatMemberTag, SetMyCommandsExt,
+    SetMySettings,
 };
+#[cfg(feature = "rich")]
+use crate::payloads::{EditRichMessageText, SendRichMessage};
+#[cfg(feature = "rich")]
+use crate::types::InputRichMessage;
 use crate::types::{
-    ChatId, DraftId, EphemeralMessageId, EphemeralMessageParameters, Recipient, UserId,
+    BotCommandExt, ChatId, DraftId, EphemeralMessageId, EphemeralMessageParameters,
+    InlineQueryResult, InputPollOptionExt, Recipient, True, UserId,
 };
 
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -325,6 +331,90 @@ pub trait BotApi10Ext {
     fn get_chat_member_ext<C>(&self, chat_id: C, user_id: UserId) -> RawRequest<GetChatMemberExt>
     where
         C: Into<Recipient>;
+
+    /// Sets bot commands with Bot API 10.2+ `BotCommand.is_ephemeral` support (`setMyCommands`).
+    fn set_my_commands_ext<C>(&self, commands: C) -> RawRequest<SetMyCommandsExt>
+    where
+        C: IntoIterator<Item = BotCommandExt>;
+
+    /// Fetches Bot API 10.5 `BotFullInfo` via `getMe`.
+    fn get_me_full_info(&self) -> RawRequest<GetMeFullInfo>;
+
+    /// Updates bot capability settings programmatically (`setMySettings`).
+    fn set_my_settings(&self) -> RawRequest<SetMySettings>;
+
+    /// Replies to a Bot API 10.x `guest_message` (`answerGuestQuery`).
+    fn answer_guest_query<S>(
+        &self,
+        guest_query_id: S,
+        result: InlineQueryResult,
+    ) -> RawRequest<AnswerGuestQuery>
+    where
+        S: Into<String>;
+
+    /// Sends a Bot API 10.x poll (`sendPoll`) with revoting, shuffling, hidden results, and descriptions.
+    fn send_poll_ext<C, Q, O>(
+        &self,
+        chat_id: C,
+        question: Q,
+        options: O,
+    ) -> RawRequest<SendPollExt>
+    where
+        C: Into<Recipient>,
+        Q: Into<String>,
+        O: IntoIterator<Item = InputPollOptionExt>;
+
+    /// Sends a Bot API 10.x structured rich message (`sendRichMessage`, feature `rich`).
+    #[cfg(feature = "rich")]
+    fn send_rich_message(&self, rich_message: InputRichMessage) -> RawRequest<SendRichMessage>;
+
+    /// Edits a message with a Bot API 10.x `rich_message` (`editMessageText`, feature `rich`).
+    #[cfg(feature = "rich")]
+    fn edit_rich_message_text(
+        &self,
+        rich_message: InputRichMessage,
+    ) -> RawRequest<EditRichMessageText>;
+}
+
+impl RawRequest<SetMyCommandsExt> {
+    /// Sends `setMyCommands`, automatically retrying once without `is_ephemeral` if the
+    /// Bot API server rejects the 10.2+ field with a `400` API error.
+    pub async fn send_with_ephemeral_fallback(self) -> Result<True, RawTelegramError> {
+        let has_ephemeral = self
+            .payload
+            .commands
+            .iter()
+            .any(|c| c.is_ephemeral == Some(true));
+        if !has_ephemeral {
+            return self.await;
+        }
+        let mut fallback_payload = self.payload.clone();
+        fallback_payload.commands = fallback_payload
+            .commands
+            .iter()
+            .map(BotCommandExt::without_ephemeral)
+            .collect();
+        let raw = self.raw.clone();
+        let timeout = self.timeout;
+        let observe = self.observe;
+        match self.unobserved().await {
+            Ok(ok) => Ok(ok),
+            Err(err) if matches!(err.request_error, teloxide::RequestError::Api(_)) => {
+                let retry = RawRequest::new(raw, fallback_payload, timeout, None, false);
+                if observe {
+                    retry.await
+                } else {
+                    retry.unobserved().await
+                }
+            }
+            Err(err) => {
+                if observe {
+                    raw.notify_observer("setMyCommands", &err.request_error);
+                }
+                Err(err)
+            }
+        }
+    }
 }
 
 impl BotApi10Ext for StyledBot {
@@ -454,6 +544,96 @@ impl BotApi10Ext for StyledBot {
             self.request_timeout(),
             None,
             false,
+        )
+    }
+
+    fn set_my_commands_ext<C>(&self, commands: C) -> RawRequest<SetMyCommandsExt>
+    where
+        C: IntoIterator<Item = BotCommandExt>,
+    {
+        RawRequest::new(
+            self.raw().clone(),
+            SetMyCommandsExt::new(commands),
+            self.request_timeout(),
+            None,
+            false,
+        )
+    }
+
+    fn get_me_full_info(&self) -> RawRequest<GetMeFullInfo> {
+        RawRequest::new(
+            self.raw().clone(),
+            GetMeFullInfo::new(),
+            self.request_timeout(),
+            None,
+            false,
+        )
+    }
+
+    fn set_my_settings(&self) -> RawRequest<SetMySettings> {
+        RawRequest::new(
+            self.raw().clone(),
+            SetMySettings::new(),
+            self.request_timeout(),
+            None,
+            false,
+        )
+    }
+
+    fn answer_guest_query<S>(
+        &self,
+        guest_query_id: S,
+        result: InlineQueryResult,
+    ) -> RawRequest<AnswerGuestQuery>
+    where
+        S: Into<String>,
+    {
+        RawRequest::new(
+            self.raw().clone(),
+            AnswerGuestQuery::new(guest_query_id, result),
+            self.request_timeout(),
+            None,
+            false,
+        )
+    }
+
+    fn send_poll_ext<C, Q, O>(&self, chat_id: C, question: Q, options: O) -> RawRequest<SendPollExt>
+    where
+        C: Into<Recipient>,
+        Q: Into<String>,
+        O: IntoIterator<Item = InputPollOptionExt>,
+    {
+        RawRequest::new(
+            self.raw().clone(),
+            SendPollExt::new(chat_id, question, options),
+            self.request_timeout(),
+            Some(self.styling_context()),
+            true,
+        )
+    }
+
+    #[cfg(feature = "rich")]
+    fn send_rich_message(&self, rich_message: InputRichMessage) -> RawRequest<SendRichMessage> {
+        RawRequest::new(
+            self.raw().clone(),
+            SendRichMessage::new(rich_message),
+            self.request_timeout(),
+            Some(self.styling_context()),
+            true,
+        )
+    }
+
+    #[cfg(feature = "rich")]
+    fn edit_rich_message_text(
+        &self,
+        rich_message: InputRichMessage,
+    ) -> RawRequest<EditRichMessageText> {
+        RawRequest::new(
+            self.raw().clone(),
+            EditRichMessageText::new(rich_message),
+            self.request_timeout(),
+            Some(self.styling_context()),
+            true,
         )
     }
 }
@@ -587,6 +767,96 @@ impl BotApi10Ext for TgRaw {
             false,
         )
     }
+
+    fn set_my_commands_ext<C>(&self, commands: C) -> RawRequest<SetMyCommandsExt>
+    where
+        C: IntoIterator<Item = BotCommandExt>,
+    {
+        RawRequest::new(
+            self.clone(),
+            SetMyCommandsExt::new(commands),
+            DEFAULT_REQUEST_TIMEOUT,
+            None,
+            false,
+        )
+    }
+
+    fn get_me_full_info(&self) -> RawRequest<GetMeFullInfo> {
+        RawRequest::new(
+            self.clone(),
+            GetMeFullInfo::new(),
+            DEFAULT_REQUEST_TIMEOUT,
+            None,
+            false,
+        )
+    }
+
+    fn set_my_settings(&self) -> RawRequest<SetMySettings> {
+        RawRequest::new(
+            self.clone(),
+            SetMySettings::new(),
+            DEFAULT_REQUEST_TIMEOUT,
+            None,
+            false,
+        )
+    }
+
+    fn answer_guest_query<S>(
+        &self,
+        guest_query_id: S,
+        result: InlineQueryResult,
+    ) -> RawRequest<AnswerGuestQuery>
+    where
+        S: Into<String>,
+    {
+        RawRequest::new(
+            self.clone(),
+            AnswerGuestQuery::new(guest_query_id, result),
+            DEFAULT_REQUEST_TIMEOUT,
+            None,
+            false,
+        )
+    }
+
+    fn send_poll_ext<C, Q, O>(&self, chat_id: C, question: Q, options: O) -> RawRequest<SendPollExt>
+    where
+        C: Into<Recipient>,
+        Q: Into<String>,
+        O: IntoIterator<Item = InputPollOptionExt>,
+    {
+        RawRequest::new(
+            self.clone(),
+            SendPollExt::new(chat_id, question, options),
+            DEFAULT_REQUEST_TIMEOUT,
+            None,
+            false,
+        )
+    }
+
+    #[cfg(feature = "rich")]
+    fn send_rich_message(&self, rich_message: InputRichMessage) -> RawRequest<SendRichMessage> {
+        RawRequest::new(
+            self.clone(),
+            SendRichMessage::new(rich_message),
+            DEFAULT_REQUEST_TIMEOUT,
+            None,
+            false,
+        )
+    }
+
+    #[cfg(feature = "rich")]
+    fn edit_rich_message_text(
+        &self,
+        rich_message: InputRichMessage,
+    ) -> RawRequest<EditRichMessageText> {
+        RawRequest::new(
+            self.clone(),
+            EditRichMessageText::new(rich_message),
+            DEFAULT_REQUEST_TIMEOUT,
+            None,
+            false,
+        )
+    }
 }
 
 #[cfg(feature = "throttle")]
@@ -677,5 +947,53 @@ impl<B: BotApi10Ext> BotApi10Ext for teloxide::adaptors::Throttle<B> {
         C: Into<Recipient>,
     {
         self.inner().get_chat_member_ext(chat_id, user_id)
+    }
+
+    fn set_my_commands_ext<C>(&self, commands: C) -> RawRequest<SetMyCommandsExt>
+    where
+        C: IntoIterator<Item = BotCommandExt>,
+    {
+        self.inner().set_my_commands_ext(commands)
+    }
+
+    fn get_me_full_info(&self) -> RawRequest<GetMeFullInfo> {
+        self.inner().get_me_full_info()
+    }
+
+    fn set_my_settings(&self) -> RawRequest<SetMySettings> {
+        self.inner().set_my_settings()
+    }
+
+    fn answer_guest_query<S>(
+        &self,
+        guest_query_id: S,
+        result: InlineQueryResult,
+    ) -> RawRequest<AnswerGuestQuery>
+    where
+        S: Into<String>,
+    {
+        self.inner().answer_guest_query(guest_query_id, result)
+    }
+
+    fn send_poll_ext<C, Q, O>(&self, chat_id: C, question: Q, options: O) -> RawRequest<SendPollExt>
+    where
+        C: Into<Recipient>,
+        Q: Into<String>,
+        O: IntoIterator<Item = InputPollOptionExt>,
+    {
+        self.inner().send_poll_ext(chat_id, question, options)
+    }
+
+    #[cfg(feature = "rich")]
+    fn send_rich_message(&self, rich_message: InputRichMessage) -> RawRequest<SendRichMessage> {
+        self.inner().send_rich_message(rich_message)
+    }
+
+    #[cfg(feature = "rich")]
+    fn edit_rich_message_text(
+        &self,
+        rich_message: InputRichMessage,
+    ) -> RawRequest<EditRichMessageText> {
+        self.inner().edit_rich_message_text(rich_message)
     }
 }

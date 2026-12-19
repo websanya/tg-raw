@@ -58,6 +58,7 @@ macro_rules! impl_payload {
             const NAME: &'static str = $api_name;
         }
 
+        #[allow(clippy::wrong_self_convention)]
         pub trait $Setters: teloxide::requests::HasPayload<Payload = $Method> + Sized {
             $(
                 $(#[doc = $req_doc])*

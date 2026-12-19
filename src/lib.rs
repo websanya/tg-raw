@@ -97,17 +97,31 @@ pub use buttons::{
 };
 pub use errors::RawTelegramError;
 pub use payloads::{
-    DeleteEphemeralMessage, DeleteEphemeralMessageSetters, EditEphemeralMessageCaption,
-    EditEphemeralMessageCaptionSetters, EditEphemeralMessageReplyMarkup,
-    EditEphemeralMessageReplyMarkupSetters, EditEphemeralMessageText,
-    EditEphemeralMessageTextSetters, GetChatMemberExt, GetChatMemberExtSetters,
-    SendEphemeralMessage, SendEphemeralMessageSetters, SendMessageDraft, SendMessageDraftSetters,
-    SetChatMemberTag, SetChatMemberTagSetters,
+    AnswerGuestQuery, AnswerGuestQuerySetters, DeleteEphemeralMessage,
+    DeleteEphemeralMessageSetters, EditEphemeralMessageCaption, EditEphemeralMessageCaptionSetters,
+    EditEphemeralMessageReplyMarkup, EditEphemeralMessageReplyMarkupSetters,
+    EditEphemeralMessageText, EditEphemeralMessageTextSetters, GetChatMemberExt,
+    GetChatMemberExtSetters, GetMeFullInfo, GetMeFullInfoSetters, SendEphemeralMessage,
+    SendEphemeralMessageSetters, SendMessageDraft, SendMessageDraftSetters, SendPollExt,
+    SendPollExtSetters, SetChatMemberTag, SetChatMemberTagSetters, SetMyCommandsExt,
+    SetMyCommandsExtSetters, SetMySettings, SetMySettingsSetters,
+};
+#[cfg(feature = "rich")]
+pub use payloads::{
+    EditRichMessageText, EditRichMessageTextSetters, SendRichMessage, SendRichMessageSetters,
 };
 pub use requests::{BotApi10Ext, RawRequest};
 pub use types::{
-    ChatMemberExt, ChatMemberTagInfo, DraftId, EphemeralMessageId, EphemeralMessageParameters,
-    SentEphemeralMessage,
+    BotCommandExt, BotFullInfo, ChatMemberExt, ChatMemberTagInfo, DraftId, EphemeralMessageId,
+    EphemeralMessageParameters, GuestMessage, InputPollOptionExt, MessageGenerationStopped,
+    SentEphemeralMessage, SentGuestMessage, extract_guest_message,
+    extract_guest_message_from_value, extract_stopped_message_generation,
+    extract_stopped_message_generation_from_value,
+};
+#[cfg(feature = "rich")]
+pub use types::{
+    InputRichBlock, InputRichMessage, RichBlockTableCell, RichMessageButton, RichText,
+    RichTextNode, TableAlign, TableColumn, TableSpec, TableValign,
 };
 
 /// Serializes a `teloxide` [`InlineKeyboardMarkup`] to JSON and attaches `"style"`
@@ -801,5 +815,131 @@ mod tests {
         assert!(admin.can_manage_tags());
         assert_eq!(admin.can_be_edited(), Some(true));
         assert_eq!(admin.custom_title(), Some("Модератор"));
+    }
+
+    #[test]
+    fn bot_command_ext_serializes_is_ephemeral_and_strips_on_fallback() {
+        let cmd = BotCommandExt::new("help", "Справка").ephemeral(true);
+        let val = serde_json::to_value(&cmd).unwrap();
+        assert_eq!(val["command"], "help");
+        assert_eq!(val["is_ephemeral"], true);
+        let stripped = serde_json::to_value(cmd.without_ephemeral()).unwrap();
+        assert!(stripped.get("is_ephemeral").is_none());
+    }
+
+    #[test]
+    fn bot_full_info_deserializes_with_defaults_for_older_servers() {
+        let info: BotFullInfo = serde_json::from_value(json!({
+            "id": 123456,
+            "is_bot": true,
+            "first_name": "Slovobot",
+            "username": "slovobot",
+            "can_join_groups": true,
+            "can_read_all_group_messages": true,
+            "supports_guest_queries": true
+        }))
+        .unwrap();
+        assert_eq!(info.id, teloxide::types::UserId(123456));
+        assert!(info.can_read_all_group_messages);
+        assert!(info.supports_guest_queries);
+        assert!(!info.has_topics_enabled);
+    }
+
+    #[test]
+    fn extracts_guest_message_and_stopped_generation_from_raw_update() {
+        let guest_raw = json!({
+            "update_id": 100,
+            "guest_message": {
+                "message_id": 5,
+                "guest_query_id": "gq_42",
+                "text": "@slovobot anek",
+                "from": { "id": 77, "is_bot": false, "first_name": "Alice" }
+            }
+        });
+        let gm = extract_guest_message_from_value(&guest_raw).unwrap();
+        assert_eq!(gm.guest_query_id, "gq_42");
+        assert_eq!(gm.query_text(), "@slovobot anek");
+        assert_eq!(gm.from.as_ref().map(|u| u.id.0), Some(77));
+
+        let stop_raw = json!({
+            "update_id": 101,
+            "stopped_message_generation": {
+                "chat": { "id": 77, "type": "private", "first_name": "Alice" },
+                "draft_id": 9001
+            }
+        });
+        let stopped = extract_stopped_message_generation_from_value(&stop_raw).unwrap();
+        assert_eq!(stopped.draft_id, 9001);
+        assert_eq!(stopped.draft_id(), DraftId::new(9001));
+    }
+
+    #[test]
+    fn send_poll_ext_serializes_bot_api_10_fields() {
+        use crate::payloads::setters::*;
+        let payload = SendPollExt::new(
+            ChatId(-100123),
+            "Кто главный сапожник недели?",
+            [
+                InputPollOptionExt::from("Вася"),
+                InputPollOptionExt::from("Петя"),
+            ],
+        )
+        .type_(teloxide::types::PollType::Quiz)
+        .shuffle_options(true)
+        .hide_results_until_closes(true)
+        .correct_option_ids([0_u8])
+        .description("Итоги за последние 7 дней");
+        let val = serde_json::to_value(&payload).unwrap();
+        assert_eq!(val["type"], "quiz");
+        assert_eq!(val["shuffle_options"], true);
+        assert_eq!(val["hide_results_until_closes"], true);
+        assert_eq!(val["correct_option_ids"], json!([0]));
+        assert_eq!(val["description"], "Итоги за последние 7 дней");
+    }
+
+    #[cfg(feature = "rich")]
+    #[test]
+    fn table_spec_renders_both_rich_message_and_html_fallback() {
+        let spec = TableSpec {
+            title: Some("Рейтинг матершинников".to_owned()),
+            subtitle: Some("За 7 дней".to_owned()),
+            columns: vec![
+                TableColumn::right("#", 2),
+                TableColumn::left("Участник", 10),
+                TableColumn::right("%", 5),
+            ],
+            rows: vec![
+                vec![
+                    "1".to_owned(),
+                    "Вася <script>".to_owned(),
+                    "4.2%".to_owned(),
+                ],
+                vec!["2".to_owned(), "Петя".to_owned(), "1.1%".to_owned()],
+            ],
+            details_summary: Some("Как считаем".to_owned()),
+            details_body: Some("Минимум 50 слов".to_owned()),
+            footer: Some("Святой чата: Маша".to_owned()),
+            is_striped: true,
+            is_compact: true,
+        };
+
+        let rich = spec.to_rich_message();
+        let val = serde_json::to_value(&rich).unwrap();
+        let blocks = val["blocks"].as_array().unwrap();
+        assert_eq!(blocks[0]["type"], "heading");
+        assert_eq!(blocks[0]["size"], 3);
+        assert_eq!(blocks[2]["type"], "table");
+        assert_eq!(blocks[2]["cells"][0][0]["is_header"], true);
+        assert_eq!(blocks[2]["cells"][0][0]["align"], "right");
+        assert_eq!(blocks[2]["cells"][0][0]["valign"], "middle");
+        assert_eq!(blocks[3]["type"], "details");
+        assert_eq!(blocks[4]["type"], "footer");
+
+        let html = spec.to_html_fallback();
+        assert!(html.contains("<b>Рейтинг матершинников</b>"));
+        assert!(html.contains("<pre>"));
+        assert!(html.contains("&lt;scr"));
+        assert!(html.contains("<blockquote expandable>"));
+        assert!(html.contains("<i>Святой чата: Маша</i>"));
     }
 }
