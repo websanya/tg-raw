@@ -1,0 +1,60 @@
+# tg-raw
+
+Thin, zero-unsafe Rust shim for Telegram Bot API 9.2–10.5 features that `teloxide 0.17.0` does not cover yet.
+
+Built for shared reuse across Rust Telegram bots (`slovobot-pro`, `dndbot`) with zero dependencies on databases, app state, or UI copy.
+
+## Features
+
+- **Bot API 10.5 Styled Buttons (`buttons`):**
+  - `ButtonStyle` (`primary`, `success`, `danger`), `ButtonRole` (`primary`, `confirm`, `destructive`, `active_tab`, `neutral`), `ButtonStylePreset` (`default`, `minimal`, `off`), `DisabledButton`, and serde-ready `ButtonTheme` (presets + optional role overrides + optional Premium/Fragment `icon_custom_emoji_id` map).
+  - `strip_leading_emoji` (Unicode grapheme-aware, safe for ZWJ, flags, CJK, and emoji-only labels).
+  - JSON decorators for `InlineKeyboardMarkup`, `ReplyKeyboardMarkup`, `answerInlineQuery`, and `savePreparedInlineMessage`.
+- **Transparent `teloxide` Adaptor (`StyledBot`):**
+  - Implements `teloxide::requests::Requester` and `teloxide::net::Download`.
+  - Wraps `teloxide::Bot` inside `Throttle<StyledBot>` so Telegram rate limits stay intact and every message goes out in a single HTTP request (including `file_id`/`url` media with buttons).
+  - Automatic circuit-breaker fallback: if Telegram returns `400` rejecting `icon_custom_emoji_id`, `StyledBot` disables custom icons until restart and retries once with the original Unicode emoji text restored.
+- **Raw Bot API Client (`TgRaw`):**
+  - `sendMessage` with Bot API 10.2+ `ephemeral_message_parameters`, `editEphemeralMessageText`, `deleteEphemeralMessage`, `sendMessageDraft` (Bot API 10.5 native `"Thinking..."` placeholder), `getChatMember`, `setChatMemberTag`.
+  - Redacted token (`RedactedToken`), redirect-free HTTP/2 client builder (`build_telegram_http_client`), typed `teloxide::ApiError` decoding, `429 -> RetryAfter`, and `migrate_to_chat_id` mapping.
+- **Tolerant Update Parser:** `sanitize_update_json`, `parse_update_tolerant`, and `recover_update` for Bot API 10.x fields unknown to `teloxide 0.17`.
+
+## Usage
+
+Add to `Cargo.toml`:
+
+```toml
+[dependencies]
+tg-raw = { git = "https://github.com/websanya/tg-raw.git", tag = "v0.1.0" }
+```
+
+Wrap `teloxide::Bot` inside `Throttle<StyledBot>`:
+
+```rust
+use std::sync::Arc;
+use teloxide::adaptors::throttle::Limits;
+use teloxide::prelude::*;
+use tg_raw::{ButtonAppearance, ButtonPolicy, ButtonRole, ButtonTheme, StyledBot, TgRaw};
+
+struct MyPolicy(ButtonTheme);
+
+impl ButtonPolicy for MyPolicy {
+    fn button_appearance(&self, btn: &serde_json::Value, _is_group: bool) -> ButtonAppearance {
+        let data = btn.get("callback_data").and_then(|v| v.as_str()).unwrap_or("");
+        let role = if data.starts_with("del:") {
+            ButtonRole::Destructive
+        } else {
+            ButtonRole::Neutral
+        };
+        self.0.resolve(role, None)
+    }
+
+    fn icons_enabled(&self) -> bool {
+        self.0.has_icons()
+    }
+}
+```
+
+## License
+
+MIT
