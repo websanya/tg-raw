@@ -100,9 +100,12 @@ persistent business state, or automatic update/restart of production bots.
    history. For example, with BOT_TOKEN already populated securely in the
    environment, pipe a curl config from stdin, use no verbose logging:
 
-   ```sh
+   ```bash
+   (
+   set -euo pipefail
    printf 'url = "https://api.telegram.org/bot%s/logOut"\nrequest = "POST"\n' "$BOT_TOKEN" |
      curl --silent --show-error --fail --config - | jq -e '.ok and .result'
+   )
    ```
 
 3. Switch one bot instance to the new endpoint and start the chosen profile.
@@ -120,7 +123,10 @@ persistent business state, or automatic update/restart of production bots.
 ## Upgrade and rollback checklist
 
 The compose and Dockerfile images are pinned. Dependabot opens review PRs,
-not automatic upgrades. Before approving a server image PR, inspect the
+not automatic upgrades. When bumping the root `tg-raw` crate version or
+dependencies, also refresh the standalone lockfile with
+`cargo update -p tg-raw --manifest-path examples/local-bot/Cargo.toml`. Before
+approving a server image PR, inspect the
 publisher recipe and immutable manifest, revise image-compatibility.json
 only after verifying the claimed version, run check-example.py --runtime,
 compile the locked bot image and test separate polling/webhook, getFile,
@@ -153,7 +159,7 @@ docker run --rm --network none --read-only --cap-drop ALL --user 101:101 \
   --entrypoint tar "$IMAGE" -C /tmp/telegram-bot-api -czf - . > "$BACKUP_DIR/files.tgz"
 tar -tzf "$BACKUP_DIR/state.tgz" > /dev/null
 tar -tzf "$BACKUP_DIR/files.tgz" > /dev/null
-(cd "$BACKUP_DIR" && shasum -a 256 state.tgz files.tgz > SHA256SUMS)
+(cd "$BACKUP_DIR" && (command -v sha256sum > /dev/null && sha256sum state.tgz files.tgz || shasum -a 256 state.tgz files.tgz) > SHA256SUMS)
 )
 ```
 
@@ -182,14 +188,19 @@ For example, after checking checksums and choosing NEW_STATE and NEW_FILES:
 (
 set -eu
 [ "$NEW_STATE" != "$NEW_FILES" ] || { echo "Choose two different restore volumes" >&2; exit 1; }
+(cd "$BACKUP_DIR" && (command -v sha256sum > /dev/null && sha256sum -c SHA256SUMS || shasum -a 256 -c SHA256SUMS))
 if docker volume inspect "$NEW_STATE" > /dev/null 2>&1 || docker volume inspect "$NEW_FILES" > /dev/null 2>&1; then
   echo "Restore volume already exists; choose fresh names" >&2
   exit 1
 fi
 docker volume create "$NEW_STATE"
 docker volume create "$NEW_FILES"
-docker run --rm -i --network none --read-only --cap-drop ALL --user 101:101   -v "$NEW_STATE:/var/lib/telegram-bot-api" --entrypoint tar "$IMAGE"   -C /var/lib/telegram-bot-api -xzf - < "$BACKUP_DIR/state.tgz"
-docker run --rm -i --network none --read-only --cap-drop ALL --user 101:101   -v "$NEW_FILES:/tmp/telegram-bot-api" --entrypoint tar "$IMAGE"   -C /tmp/telegram-bot-api -xzf - < "$BACKUP_DIR/files.tgz"
+docker run --rm -i --network none --read-only --cap-drop ALL --user 101:101 \
+  -v "$NEW_STATE:/var/lib/telegram-bot-api" --entrypoint tar "$IMAGE" \
+  -C /var/lib/telegram-bot-api -xzf - < "$BACKUP_DIR/state.tgz"
+docker run --rm -i --network none --read-only --cap-drop ALL --user 101:101 \
+  -v "$NEW_FILES:/tmp/telegram-bot-api" --entrypoint tar "$IMAGE" \
+  -C /tmp/telegram-bot-api -xzf - < "$BACKUP_DIR/files.tgz"
 )
 ```
 

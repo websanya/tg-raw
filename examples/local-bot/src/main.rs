@@ -58,14 +58,14 @@ async fn process(bot: &StyledBot, chat: ChatId, update: Update) -> Result<()> {
             let Some(document) = msg.document() else {
                 return Ok(());
             };
-            if u64::from(document.file.size) > FILE_LIMIT {
+            if document.file.size == 0 || u64::from(document.file.size) > FILE_LIMIT {
                 "test file exceeds 32 MiB limit or size is unknown".to_owned()
             } else {
                 let file = bot
                     .get_file(document.file.id.clone())
                     .await
                     .map_err(|_| anyhow!("getFile failed"))?;
-                if u64::from(file.size) > FILE_LIMIT {
+                if file.size == 0 || u64::from(file.size) > FILE_LIMIT {
                     "test file exceeds 32 MiB limit or size is unknown".to_owned()
                 } else {
                     let mut size = 0u64;
@@ -112,7 +112,9 @@ async fn shutdown() {
 fn polling_conflict(error: &teloxide::RequestError) -> bool {
     matches!(
         error,
-        teloxide::RequestError::Api(teloxide::ApiError::TerminatedByOtherGetUpdates)
+        teloxide::RequestError::Api(
+            teloxide::ApiError::TerminatedByOtherGetUpdates | teloxide::ApiError::CantGetUpdates
+        )
     )
 }
 
@@ -130,13 +132,13 @@ async fn consume<L: UpdateListener>(
         tokio::select! {
             item = stream.next() => match item {
                 Some(Ok(update)) => {
-                    if process(bot, chat, update).await.is_err() {
-                        eprintln!("smoke command failed");
+                    if let Err(err) = process(bot, chat, update).await {
+                        eprintln!("smoke command failed: {err}");
                     }
                 }
                 Some(Err(error)) if conflict(&error) => bail!("another consumer is polling this test token; stopping without acknowledging further updates"),
                 Some(Err(_)) => eprintln!("update delivery failed; listener handles retry"),
-                None => return Ok(()),
+                None => bail!("update listener stopped unexpectedly"),
             },
             _ = &mut signal => {
                 stop.stop();
@@ -148,9 +150,9 @@ async fn consume<L: UpdateListener>(
     let drained = tokio::time::timeout(Duration::from_secs(20), async {
         while let Some(update) = stream.next().await {
             if let Ok(update) = update
-                && process(bot, chat, update).await.is_err()
+                && let Err(err) = process(bot, chat, update).await
             {
-                eprintln!("smoke command failed during shutdown");
+                eprintln!("smoke command failed during shutdown: {err}");
             }
         }
     })

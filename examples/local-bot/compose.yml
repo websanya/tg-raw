@@ -17,6 +17,8 @@ services:
     stop_grace_period: 60s
     restart: "no"
     pids_limit: 256
+    mem_limit: 512m
+    cpus: 1.0
     logging:
       driver: json-file
       options:
@@ -37,13 +39,16 @@ services:
       BOT_API_URL: http://telegram-bot-api:8081
       BOT_MODE: polling
     networks: [private]
+    init: true
     read_only: true
-    tmpfs: ["/tmp"]
+    tmpfs: ["/tmp:size=16m,noexec,nosuid,nodev"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     stop_grace_period: 30s
     restart: "no"
     pids_limit: 256
+    mem_limit: 128m
+    cpus: 0.5
     logging:
       driver: json-file
       options:
