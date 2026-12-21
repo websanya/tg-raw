@@ -1,4 +1,3 @@
-#[cfg(all(feature = "local-api", unix))]
 use futures_util::StreamExt as _;
 use serde_json::{Value, json};
 #[cfg(all(feature = "local-api", unix))]
@@ -8,16 +7,17 @@ use std::{
 };
 use std::{sync::Arc, time::Duration};
 use teloxide::{
-    Bot,
+    Bot, DownloadError,
+    net::Download as _,
     payloads::{SendAnimationSetters as _, SendPhotoSetters as _},
     requests::Requester as _,
     types::{ChatId, FileId, InlineKeyboardButton, InlineKeyboardMarkup, InputFile},
 };
 #[cfg(all(feature = "local-api", unix))]
-use teloxide::{DownloadError, net::Download as _};
-use tg_raw::{ButtonAppearance, ButtonPolicy, ButtonStyle, NoopObserver, StyledBot, TgRaw};
-#[cfg(all(feature = "local-api", unix))]
-use tg_raw::{LocalFileMapping, NoopButtonPolicy};
+use tg_raw::LocalFileMapping;
+use tg_raw::{
+    ButtonAppearance, ButtonPolicy, ButtonStyle, NoopButtonPolicy, NoopObserver, StyledBot, TgRaw,
+};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
@@ -210,6 +210,9 @@ async fn rejected_paths_never_fall_back_to_http_or_leak_tokens() {
             "/server-volume/../private",
             "/server-volume-other/valid",
             "/server-volume",
+            "//server-volume//valid",
+            "/server-volume/./valid",
+            "/server-volume/valid/",
             "/server-volume/link",
             "/server-volume/inside-link",
             "/server-volume/intermediate/private",
@@ -323,7 +326,7 @@ async fn explicit_file_uri_multipart_and_file_id_keep_native_upload_semantics() 
         .await;
         let styled = bot_at(&endpoint, Arc::new(Policy));
         let markup = InlineKeyboardMarkup::new([[InlineKeyboardButton::callback("ok", "fixture")]]);
-        let uri = url::Url::from_file_path("/server-volume/fixture space.jpg").unwrap();
+        let uri = url::Url::parse("file:///server-volume/fixture%20space.jpg").unwrap();
         // Native ordinary upload with an explicit server-known file URI.
         styled
             .inner()
@@ -387,21 +390,48 @@ async fn explicit_file_uri_multipart_and_file_id_keep_native_upload_semantics() 
     .expect("upload serialization test timed out");
 }
 
-#[cfg(all(feature = "local-api", unix))]
 #[tokio::test]
-async fn relative_http_failures_redact_url_and_path() {
+async fn cloud_download_flushes_buffered_destination_and_redacts_http_errors() {
     timeout(Duration::from_secs(10), async {
-        let (endpoint,server)=mock_status(vec![("404 Not Found","not found".into()),("404 Not Found","not found".into())]).await;
-        let bot=bot_at(&endpoint,Arc::new(NoopButtonPolicy));
-        let path="photos/private-file";
-        let err=bot.download_file(path,&mut Vec::new()).await.unwrap_err();
-        assert!(matches!(&err,DownloadError::Network(e) if e.status()==Some(reqwest::StatusCode::NOT_FOUND)));
-        let debug=format!("{err} {err:?}");
+        let (endpoint, server) = mock_status(vec![
+            ("200 OK", "buffered cloud bytes".into()),
+            ("404 Not Found", "not found".into()),
+            ("404 Not Found", "not found".into()),
+        ])
+        .await;
+        let bot = bot_at(&endpoint, Arc::new(NoopButtonPolicy));
+        let mut inner = Vec::new();
+        {
+            let mut buffered = tokio::io::BufWriter::new(&mut inner);
+            bot.download_file("photos/buffered.bin", &mut buffered)
+                .await
+                .unwrap();
+        }
+        assert_eq!(inner, b"buffered cloud bytes");
+
+        let path = "photos/private-file";
+        let err = bot.download_file(path, &mut Vec::new()).await.unwrap_err();
+        assert!(matches!(
+            &err,
+            DownloadError::Network(e) if e.status() == Some(reqwest::StatusCode::NOT_FOUND)
+        ));
+        let debug = format!("{err} {err:?}");
         assert!(!debug.contains(TOKEN) && !debug.contains(path) && !debug.contains("private-file"));
-        let err=bot.download_file_stream(path).next().await.unwrap().unwrap_err();
-        assert!(matches!(&err,DownloadError::Network(e) if e.status()==Some(reqwest::StatusCode::NOT_FOUND)));
-        let debug=format!("{err} {err:?}");
+
+        let err = bot
+            .download_file_stream(path)
+            .next()
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert!(matches!(
+            &err,
+            DownloadError::Network(e) if e.status() == Some(reqwest::StatusCode::NOT_FOUND)
+        ));
+        let debug = format!("{err} {err:?}");
         assert!(!debug.contains(TOKEN) && !debug.contains(path) && !debug.contains("private-file"));
-        assert_eq!(server.await.unwrap().len(),2);
-    }).await.expect("HTTP redaction test timed out");
+        assert_eq!(server.await.unwrap().len(), 3);
+    })
+    .await
+    .expect("HTTP flush/redaction test timed out");
 }

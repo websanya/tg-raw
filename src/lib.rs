@@ -82,9 +82,6 @@ impl RawObserver for NoopObserver {
     fn on_error(&self, _method: &str, _err: &RequestError) {}
 }
 
-#[cfg(all(feature = "local-api", not(unix)))]
-compile_error!("local-api requires Unix filesystem descriptor support");
-
 #[cfg(all(feature = "local-api", unix))]
 mod local_files;
 #[cfg(all(feature = "local-api", unix))]

@@ -22,16 +22,18 @@ it through its normal Download trait (including Throttle).
   cloud paths use the existing native Bot client and endpoint; with the
   feature enabled, ambiguous URL-like or traversal paths are rejected. The
   feature-off path remains unchanged.
-- Feature-gated stream errors become DownloadError, allowing I/O errors;
-  download_file already uses that type. No type change without local-api.
-  The read-only volume and server process are trusted; not a sandbox against
-  a privileged host, writable mount replacement, or external hardlink
-  creation. Do not mount arbitrary sensitive host directories.
-- Upload research: teloxide InputFile::file is multipart and file_id uses
-  JSON. InputFile::url with an explicit file URI transmits that URI for
-  server-side loading, supported by --local. Use only a trusted path known
-  to the server. No automatic URI substitution, no arbitrary user paths,
-  no file copy or upload to a real server as part of this PR.
+- `StyledBot`'s `Download::StreamErr` is always `teloxide::DownloadError`
+  (regardless of whether `local-api` is enabled), keeping Cargo feature
+  unification strictly additive. The read-only volume and server process are
+  trusted; mount a dedicated per-bot volume (ideally `ro,nodev`) rather than
+  an entire shared server root that holds other bots' token directories or
+  `td.binlog`. Do not log raw `File` / `file_path` values.
+- Upload semantics: `InputFile::file` is multipart and `file_id` uses JSON.
+  `InputFile::url` with an explicit `file://` URI transmits that URI for
+  server-side loading, supported by `--local`. Use only a trusted path known
+  to the server. No automatic URI substitution or arbitrary user paths.
+  Multipart uploads fall back to native `teloxide` multipart and do not inject
+  `ButtonPolicy` styles.
 - Test actual Download/getFile through synthetic HTTP for relative paths,
   same mapped volume for absolute paths, both Download entry points, no
   configured mapping, invalid paths/symlinks and bounded large file reads.
@@ -48,20 +50,23 @@ read-only volume mount.
 ```rust,no_run
 # use tg_raw::{LocalFileMapping, StyledBot};
 # fn setup(bot: StyledBot) -> std::io::Result<()> {
-let files = LocalFileMapping::new("/var/lib/telegram-bot-api", "/mnt/bot-api")?;
+let files = LocalFileMapping::new("/var/lib/telegram-bot-api/bot-files", "/mnt/bot-api")?;
 let bot = bot.with_local_files(files);
 // bot.download_file(&file.path, &mut destination).await?;
 # Ok(())
 # }
 ```
 
-A plain Bot can call `files.open_download(&file.path).await?` after getFile.
-The server root is a POSIX path, and the mounted root must be a real,
-non-symlink absolute directory. On macOS use its real path (for example
-/private/tmp instead of /tmp). Explicitly configure a narrow volume root,
-ideally read-only for the bot. Never map filesystem root. On platforms with
-non-POSIX paths the optional feature is unavailable; the cloud client works
-as before.
+A plain Bot can call `files.open_download(&file.path).await?` after `getFile`.
+The server root is a canonical POSIX path (no empty segments, `.`, `..`, or
+trailing `/`), and the mounted root must be a real, non-symlink absolute
+directory. On Linux/Android directory traversal uses `O_PATH`, so execute-only
+parent directories (`0711`/`0710`) work; on macOS parent directories require
+read permission (`O_RDONLY`) and real paths (for example `/private/tmp` instead
+of `/tmp`). Explicitly configure a narrow per-bot volume root (`ro,nodev`),
+never the filesystem root or a shared directory containing `td.binlog`. On
+non-Unix platforms the `local-api` feature compiles without exposing
+`LocalFileMapping`, while cloud downloads continue to work.
 
 
 ## Confirmed by the mock tests

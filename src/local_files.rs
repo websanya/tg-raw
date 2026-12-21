@@ -1,4 +1,6 @@
 //! Capability-style local file reads for Telegram's optional --local server.
+#![cfg_attr(doctest, doc = include_str!("../docs/local-api-files.md"))]
+
 use std::{
     io,
     os::fd::OwnedFd,
@@ -29,14 +31,47 @@ fn rejected() -> io::Error {
     )
 }
 
+fn invalid_config() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "local Bot API root must be a canonical non-root absolute path",
+    )
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const DIRECTORY_FLAGS: OFlags = OFlags::PATH
+    .union(OFlags::DIRECTORY)
+    .union(OFlags::NOFOLLOW)
+    .union(OFlags::CLOEXEC);
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 const DIRECTORY_FLAGS: OFlags = OFlags::RDONLY
     .union(OFlags::DIRECTORY)
     .union(OFlags::NOFOLLOW)
     .union(OFlags::CLOEXEC);
 
+const FILE_FLAGS: OFlags = OFlags::RDONLY
+    .union(OFlags::NOFOLLOW)
+    .union(OFlags::NONBLOCK)
+    .union(OFlags::CLOEXEC)
+    .union(OFlags::NOCTTY);
+
+fn is_canonical_absolute_str(raw: &str) -> bool {
+    if !raw.starts_with('/') || raw == "/" || raw.ends_with('/') {
+        return false;
+    }
+    raw[1..]
+        .split('/')
+        .all(|segment| !matches!(segment, "" | "." | ".."))
+}
+
 fn valid_absolute(path: &Path) -> bool {
-    path.is_absolute()
-        && path != Path::new("/")
+    let Some(raw) = path.to_str() else {
+        return false;
+    };
+    is_canonical_absolute_str(raw)
+        && path.is_absolute()
+        && path.components().any(|c| matches!(c, Component::Normal(_)))
         && path
             .components()
             .all(|c| matches!(c, Component::RootDir | Component::Normal(_)))
@@ -59,7 +94,7 @@ impl LocalFileMapping {
         let server_root = server_root.as_ref();
         let local_root = local_root.as_ref();
         if !valid_absolute(server_root) || !valid_absolute(local_root) {
-            return Err(rejected());
+            return Err(invalid_config());
         }
         Ok(Self {
             server_root: server_root.to_path_buf(),
@@ -68,6 +103,9 @@ impl LocalFileMapping {
     }
 
     fn open_regular(&self, path: &str) -> io::Result<std::fs::File> {
+        if !is_canonical_absolute_str(path) {
+            return Err(rejected());
+        }
         let path = Path::new(path);
         if !valid_absolute(path) {
             return Err(rejected());
@@ -84,12 +122,7 @@ impl LocalFileMapping {
             if components.peek().is_some() {
                 directory = openat(&directory, name, DIRECTORY_FLAGS, Mode::empty())?;
             } else {
-                let fd = openat(
-                    &directory,
-                    name,
-                    OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
-                    Mode::empty(),
-                )?;
+                let fd = openat(&directory, name, FILE_FLAGS, Mode::empty())?;
                 let file = std::fs::File::from(fd);
                 if !file.metadata()?.is_file() {
                     return Err(rejected());
@@ -113,12 +146,12 @@ impl LocalFileMapping {
 }
 
 pub(crate) fn download_error(error: io::Error) -> teloxide::DownloadError {
-    // Destination writers can supply custom error text containing paths.
-    // Preserve the error kind without exposing arbitrary diagnostic strings.
+    // Sanitize source filesystem errors so local paths and tokens never leak.
     let message = match error.kind() {
         io::ErrorKind::NotFound => "local Bot API file or volume not found",
         io::ErrorKind::PermissionDenied => "local Bot API path rejected or permission denied",
         io::ErrorKind::NotADirectory => "local Bot API path component is not a directory",
+        io::ErrorKind::InvalidInput => "local Bot API path configuration invalid",
         _ => "local Bot API file I/O failed",
     };
     let sanitized = match error.raw_os_error() {
@@ -133,15 +166,4 @@ pub(crate) fn not_configured() -> teloxide::DownloadError {
         io::ErrorKind::PermissionDenied,
         "local Bot API volume not configured",
     )))
-}
-
-pub(crate) fn validate_cloud_path(path: &str) -> io::Result<()> {
-    // Relative Bot API file paths are not URLs or host filesystem paths.
-    if path.is_empty()
-        || path.contains(['\\', ':', '?', '#', '%'])
-        || path.split('/').any(|part| matches!(part, "" | "." | ".."))
-    {
-        return Err(rejected());
-    }
-    Ok(())
 }

@@ -475,28 +475,28 @@ impl_styled_media_request!(payloads::SendSticker, "sticker");
 impl_styled_media_request!(payloads::SendAnimation, "animation");
 impl_styled_media_request!(payloads::SendPhoto, "photo");
 
-#[cfg(not(all(feature = "local-api", unix)))]
-impl Download for StyledBot {
-    type Err<'dst> = <Bot as Download>::Err<'dst>;
-    type Fut<'dst> = <Bot as Download>::Fut<'dst>;
-
-    fn download_file<'dst>(
-        &self,
-        path: &str,
-        destination: &'dst mut (dyn AsyncWrite + Unpin + Send),
-    ) -> Self::Fut<'dst> {
-        self.inner.download_file(path, destination)
+fn validate_cloud_download_path(path: &str) -> std::io::Result<()> {
+    // Relative Bot API file paths are not URLs or host filesystem paths.
+    if path.is_empty()
+        || path.contains(['\\', ':', '?', '#', '%'])
+        || path.split('/').any(|part| matches!(part, "" | "." | ".."))
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "Bot API download path rejected",
+        ));
     }
-
-    type StreamErr = <Bot as Download>::StreamErr;
-    type Stream = <Bot as Download>::Stream;
-
-    fn download_file_stream(&self, path: &str) -> Self::Stream {
-        self.inner.download_file_stream(path)
-    }
+    Ok(())
 }
 
-#[cfg(all(feature = "local-api", unix))]
+fn destination_io_error(error: std::io::Error) -> teloxide::DownloadError {
+    let sanitized = match error.raw_os_error() {
+        Some(code) => std::io::Error::from_raw_os_error(code),
+        None => std::io::Error::new(error.kind(), "download destination I/O failed"),
+    };
+    teloxide::DownloadError::Io(Arc::new(sanitized))
+}
+
 impl Download for StyledBot {
     type Err<'dst> = teloxide::DownloadError;
     type Fut<'dst> = Pin<Box<dyn Future<Output = Result<(), Self::Err<'dst>>> + Send + 'dst>>;
@@ -506,8 +506,9 @@ impl Download for StyledBot {
         path: &str,
         destination: &'dst mut (dyn AsyncWrite + Unpin + Send),
     ) -> Self::Fut<'dst> {
-        use crate::local_files::{download_error, validate_cloud_path};
+        #[cfg(all(feature = "local-api", unix))]
         if path.starts_with('/') {
+            use crate::local_files::download_error;
             let path = path.to_owned();
             let files = self.local_files.clone();
             return Box::pin(async move {
@@ -515,12 +516,21 @@ impl Download for StyledBot {
                 let mut file = files.open_download(&path).await.map_err(download_error)?;
                 tokio::io::copy(&mut file, destination)
                     .await
-                    .map_err(download_error)?;
+                    .map_err(destination_io_error)?;
                 Ok(())
             });
         }
-        if let Err(error) = validate_cloud_path(path) {
-            return Box::pin(async move { Err(download_error(error)) });
+        #[cfg(not(all(feature = "local-api", unix)))]
+        if path.starts_with('/') {
+            return Box::pin(async move {
+                Err(teloxide::DownloadError::Io(Arc::new(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "local Bot API downloads require Unix and the local-api feature",
+                ))))
+            });
+        }
+        if let Err(error) = validate_cloud_download_path(path) {
+            return Box::pin(async move { Err(teloxide::DownloadError::Io(Arc::new(error))) });
         }
         use futures_util::StreamExt as _;
         use tokio::io::AsyncWriteExt as _;
@@ -532,8 +542,9 @@ impl Download for StyledBot {
                 destination
                     .write_all(&chunk)
                     .await
-                    .map_err(download_error)?;
+                    .map_err(destination_io_error)?;
             }
+            destination.flush().await.map_err(destination_io_error)?;
             Ok(())
         })
     }
@@ -543,9 +554,10 @@ impl Download for StyledBot {
         Pin<Box<dyn futures_util::Stream<Item = Result<bytes::Bytes, Self::StreamErr>> + Send>>;
 
     fn download_file_stream(&self, path: &str) -> Self::Stream {
-        use crate::local_files::{download_error, validate_cloud_path};
         use futures_util::{StreamExt as _, TryStreamExt as _};
+        #[cfg(all(feature = "local-api", unix))]
         if path.starts_with('/') {
+            use crate::local_files::download_error;
             let path = path.to_owned();
             let files = self.local_files.clone();
             return futures_util::stream::once(async move {
@@ -559,8 +571,21 @@ impl Download for StyledBot {
             .try_flatten()
             .boxed();
         }
-        if let Err(error) = validate_cloud_path(path) {
-            return futures_util::stream::once(async move { Err(download_error(error)) }).boxed();
+        #[cfg(not(all(feature = "local-api", unix)))]
+        if path.starts_with('/') {
+            return futures_util::stream::once(async move {
+                Err(teloxide::DownloadError::Io(Arc::new(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "local Bot API downloads require Unix and the local-api feature",
+                ))))
+            })
+            .boxed();
+        }
+        if let Err(error) = validate_cloud_download_path(path) {
+            return futures_util::stream::once(async move {
+                Err(teloxide::DownloadError::Io(Arc::new(error)))
+            })
+            .boxed();
         }
         self.inner
             .download_file_stream(path)
