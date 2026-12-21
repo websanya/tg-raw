@@ -14,6 +14,7 @@ unsafe_code = "forbid"
 default = []
 throttle = ["teloxide/throttle"]
 rich = []
+local-api = ["dep:rustix", "dep:bytes", "dep:futures-util", "dep:tokio-util", "tokio/fs", "tokio/rt"]
 
 [dependencies]
 anyhow = "1"
@@ -26,5 +27,13 @@ tracing = "0.1"
 unicode-segmentation = "1"
 url = "2"
 
+bytes = { version = "1", optional = true }
+futures-util = { version = "0.3", optional = true }
+tokio-util = { version = "0.7", features = ["io"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"], optional = true }
+
 [dev-dependencies]
+tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }
