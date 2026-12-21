@@ -1,8 +1,8 @@
 # tg-raw
 
-Thin, zero-unsafe Rust shim for Telegram Bot API 9.2–10.5 features that `teloxide 0.17.0` does not cover yet.
+`tg-raw` adds Telegram Bot API features to Rust bots that use `teloxide 0.17`. It shares the bot's HTTP client and forbids unsafe code.
 
-Built for shared reuse across Rust Telegram bots (`slovobot-pro`, `dndbot`) with zero dependencies on databases, app state, or UI copy.
+[SlovoBot Pro](https://github.com/websanya/slovobot-pro) and [Ironscribe](https://github.com/websanya/ironscribe) both use this crate. Each bot keeps its own database, application state and UI text.
 
 ## Features
 
@@ -21,14 +21,26 @@ Built for shared reuse across Rust Telegram bots (`slovobot-pro`, `dndbot`) with
 
 ## Usage
 
-Add to `Cargo.toml`:
+Add this dependency to `Cargo.toml`.
 
 ```toml
 [dependencies]
-tg-raw = { git = "https://github.com/websanya/tg-raw.git", tag = "v0.2.0", features = ["throttle"] }
+tg-raw = { git = "https://github.com/websanya/tg-raw.git", tag = "v0.3.0", features = ["throttle", "rich"] }
 ```
 
-Use `BotApi10Ext` and payload setters identically to `teloxide`:
+Try the default button theme in `src/main.rs`. This example runs locally without a bot token.
+
+```rust
+use tg_raw::{ButtonRole, ButtonStyle, ButtonTheme};
+
+fn main() {
+    let theme = ButtonTheme::default();
+    let delete = theme.resolve(ButtonRole::Destructive, None);
+    assert_eq!(delete.style, Some(ButtonStyle::Danger));
+}
+```
+
+In an existing bot, use `BotApi10Ext` with the same payload setter pattern as `teloxide`.
 
 ```rust
 use std::time::Duration;
