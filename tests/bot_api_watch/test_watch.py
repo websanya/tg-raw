@@ -120,6 +120,7 @@ class WatchTests(unittest.TestCase):
             env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", DRAFT_STATE=str(state),
                        GIT_AUTHOR_NAME="Fixture", GIT_AUTHOR_EMAIL="fixture@example.invalid",
                        GIT_COMMITTER_NAME="Fixture", GIT_COMMITTER_EMAIL="fixture@example.invalid")
+            env.pop("GITHUB_ACTIONS", None)
             def run(args,cwd=directory):
                 return subprocess.check_output(args,cwd=cwd,env=env,text=True,stderr=subprocess.STDOUT)
             run(["git","init","--bare","--initial-branch=main",str(bare)])
