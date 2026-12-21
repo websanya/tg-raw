@@ -23,7 +23,7 @@ def sample(version="10.5"):
 
 
 def normalize(data):
-    return watch.normalize(data, SHA, "**" + data["version"] + "**", 
+    return watch.normalize(data, SHA, "**" + data["version"] + "**",
                            "[getMe](/bots/api/methods/getme.md)",
                            "[User](/bots/api/types/user.md)")
 
