@@ -419,7 +419,8 @@ fn deserialize_update_value(val: &Value) -> Result<teloxide::types::Update, serd
 
 /// Parses a raw Telegram webhook JSON payload into [`teloxide::types::Update`],
 /// sanitizing unknown Bot API 9.2+ entities and omitted optional `mime_type` fields
-/// so `teloxide 0.17` never drops messages into `UpdateKind::Error` or `MessageKind::Empty`.
+/// before teloxide deserializes them. Other unsupported fields can still produce
+/// `UpdateKind::Error` or `MessageKind::Empty`.
 pub fn parse_update_tolerant(mut raw: Value) -> Result<teloxide::types::Update, serde_json::Error> {
     sanitize_update_json(&mut raw);
     deserialize_update_value(&raw)
@@ -427,6 +428,8 @@ pub fn parse_update_tolerant(mut raw: Value) -> Result<teloxide::types::Update, 
 
 /// Attempts to recover a `teloxide 0.17` [`teloxide::types::Update`] that fell into
 /// [`teloxide::types::UpdateKind::Error`] during polling due to newer Bot API 9.2+ fields.
+/// Teloxide does not retain the raw payload when a message becomes
+/// `MessageKind::Empty`; this function cannot recover that content.
 pub fn recover_update(update: teloxide::types::Update) -> teloxide::types::Update {
     let teloxide::types::UpdateKind::Error(raw) = update.kind else {
         return update;
