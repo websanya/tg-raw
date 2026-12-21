@@ -66,7 +66,10 @@ def verify_config(config, local):
 
 def runtime():
     image = REVIEW["server_image"]
-    common = ["docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
+    # Pull separately: a cold CI runner writes pull progress to stderr,
+    # whereas the server binary also prints --version to stderr.
+    subprocess.run(["docker","pull",image],check=True)
+    common = ["docker", "run", "--pull=never", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
               "--security-opt", "no-new-privileges", "--user", "101:101"]
     version = subprocess.check_output(common + ["--entrypoint", "telegram-bot-api", image, "--version"], text=True, stderr=subprocess.STDOUT).strip()
     require(version == "Bot API " + REVIEW["bot_api_version"], "binary version mismatch")
