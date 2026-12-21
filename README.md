@@ -17,7 +17,7 @@
 - **Raw Bot API Client (`TgRaw`):**
   - `sendMessage` with Bot API 10.2+ `ephemeral_message_parameters`, `editEphemeralMessageText`, `deleteEphemeralMessage`, `sendMessageDraft` (Bot API 10.5 native `"Thinking..."` placeholder), `getChatMember`, `setChatMemberTag`.
   - Redacted token (`RedactedToken`), redirect-free HTTP/2 client builder (`build_telegram_http_client`), typed `teloxide::ApiError` decoding, `429 -> RetryAfter`, and `migrate_to_chat_id` mapping.
-- **Tolerant Update Parser:** `sanitize_update_json`, `parse_update_tolerant`, and `recover_update` for Bot API 10.x fields unknown to `teloxide 0.17`. Polling recovery requires raw JSON retained by teloxide; it cannot recover content already discarded as `MessageKind::Empty`. See [polling compatibility tests](docs/polling-regression.md).
+- **Tolerant Update Parser:** `sanitize_update_json`, `parse_update_tolerant`, and `recover_update` for Bot API 10.x fields unknown to `teloxide 0.17`. `StyledBot::get_updates` sanitizes raw JSON before teloxide deserializes the batch, preserving messages with newer entities or missing optional MIME type. Unsupported update kinds keep the original JSON for extension handlers. With a plain teloxide Bot, `recover_update` cannot recover content already discarded as `MessageKind::Empty`. See [polling compatibility tests](docs/polling-regression.md).
 
 ## Usage
 

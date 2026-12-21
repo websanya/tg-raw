@@ -62,6 +62,7 @@ impl ButtonPolicy for NoopButtonPolicy {
 
 /// `teloxide::Bot` adaptor that injects Bot API 10.5 button fields on outgoing requests.
 ///
+/// Incoming getUpdates responses are sanitized before teloxide deserializes updates.
 /// Wrap with `Throttle::new(styled_bot, limits)` (i.e. `Throttle<StyledBot>`) so all
 /// Telegram rate limits stay intact and every message goes out in a single HTTP request.
 #[derive(Clone)]
@@ -177,6 +178,102 @@ impl<P: Payload> HasPayload for StyledRequest<P> {
     }
 
     fn payload_mut(&mut self) -> &mut Self::Payload {
+        &mut self.payload
+    }
+}
+
+// Keep teloxide's transport and error mapping, but deserialize the result
+// before MessageKind::Empty can discard the original message content.
+#[derive(Serialize)]
+#[serde(transparent)]
+struct RawGetUpdates(payloads::GetUpdates);
+
+impl Payload for RawGetUpdates {
+    type Output = Vec<Value>;
+    const NAME: &'static str = payloads::GetUpdates::NAME;
+
+    fn timeout_hint(&self) -> Option<Duration> {
+        self.0.timeout_hint()
+    }
+}
+
+fn invalid_updates_response() -> RequestError {
+    RequestError::InvalidJson {
+        source: Arc::new(serde::de::Error::custom("invalid getUpdates response")),
+        raw: "[REDACTED]".into(),
+    }
+}
+
+fn decode_polling_update(raw: Value) -> Result<Update, RequestError> {
+    // Polling calls UpdateId::as_offset(), which adds one as i32.
+    let id = raw
+        .get("update_id")
+        .and_then(Value::as_u64)
+        .filter(|id| *id < i32::MAX as u64)
+        .ok_or_else(invalid_updates_response)? as u32;
+
+    match crate::parse_update_tolerant(raw.clone()) {
+        Ok(update) if !matches!(update.kind, UpdateKind::Error(_)) => Ok(update),
+        // Keep unknown extension events available to downstream extractors.
+        _ => Ok(Update {
+            id: UpdateId(id),
+            kind: UpdateKind::Error(raw),
+        }),
+    }
+}
+
+async fn send_tolerant_updates(
+    bot: Bot,
+    payload: payloads::GetUpdates,
+) -> Result<Vec<Update>, RequestError> {
+    JsonRequest::new(bot, RawGetUpdates(payload))
+        .send()
+        .await
+        .map_err(|error| match error {
+            RequestError::InvalidJson { .. } => invalid_updates_response(),
+            other => other,
+        })?
+        .into_iter()
+        .map(decode_polling_update)
+        .collect()
+}
+
+impl Request for StyledRequest<payloads::GetUpdates> {
+    type Err = RequestError;
+    type Send = Pin<Box<dyn Future<Output = Result<Output<Self>, Self::Err>> + Send>>;
+    type SendRef = Pin<Box<dyn Future<Output = Result<Output<Self>, Self::Err>> + Send>>;
+
+    fn send(self) -> Self::Send {
+        Box::pin(send_tolerant_updates(self.bot.inner, self.payload))
+    }
+
+    fn send_ref(&self) -> Self::SendRef {
+        Box::pin(send_tolerant_updates(
+            self.bot.inner.clone(),
+            self.payload.clone(),
+        ))
+    }
+}
+
+impl IntoFuture for StyledRequest<payloads::GetUpdates> {
+    type Output = Result<Output<Self>, RequestError>;
+    type IntoFuture = <Self as Request>::Send;
+
+    fn into_future(self) -> Self::IntoFuture {
+        self.send()
+    }
+}
+
+impl std::ops::Deref for StyledRequest<payloads::GetUpdates> {
+    type Target = payloads::GetUpdates;
+
+    fn deref(&self) -> &Self::Target {
+        &self.payload
+    }
+}
+
+impl std::ops::DerefMut for StyledRequest<payloads::GetUpdates> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.payload
     }
 }
@@ -476,7 +573,7 @@ impl Download for StyledBot {
 impl Requester for StyledBot {
     type Err = RequestError;
 
-    type GetUpdates = <Bot as Requester>::GetUpdates;
+    type GetUpdates = StyledRequest<payloads::GetUpdates>;
     type SetWebhook = <Bot as Requester>::SetWebhook;
     type DeleteWebhook = <Bot as Requester>::DeleteWebhook;
     type GetWebhookInfo = <Bot as Requester>::GetWebhookInfo;
@@ -644,7 +741,7 @@ impl Requester for StyledBot {
     type GetGameHighScores = <Bot as Requester>::GetGameHighScores;
 
     fn get_updates(&self) -> Self::GetUpdates {
-        self.inner.get_updates()
+        StyledRequest::new(self.clone(), payloads::GetUpdates::default())
     }
 
     fn set_webhook(&self, url: Url) -> Self::SetWebhook {

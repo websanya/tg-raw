@@ -7,12 +7,15 @@ use std::{
 use futures_util::StreamExt as _;
 use serde_json::{Value, json};
 use teloxide::{
-    Bot, RequestError,
-    types::{MessageEntityKind, MessageKind, Update, UpdateKind},
+    ApiError, Bot, RequestError,
+    payloads::GetUpdatesSetters as _,
+    requests::{HasPayload as _, Request as _, Requester as _},
+    types::{AllowedUpdate, MessageEntityKind, Update, UpdateKind},
     update_listeners::{AsUpdateStream, Polling, UpdateListener},
 };
 use tg_raw::{
-    NoopButtonPolicy, NoopObserver, StyledBot, TgRaw, parse_update_tolerant, recover_update,
+    NoopButtonPolicy, NoopObserver, StyledBot, TgRaw, extract_guest_message,
+    extract_stopped_message_generation, parse_update_tolerant, recover_update,
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -28,14 +31,27 @@ const TOKEN: &str = "test-only";
 struct PollRequest {
     offset: i64,
     at: Instant,
+    payload: Value,
 }
 
 async fn mock_api(responses: Vec<Value>) -> (StyledBot, JoinHandle<Vec<PollRequest>>) {
+    mock_http(
+        responses
+            .into_iter()
+            .map(|updates| ("200 OK", json!({"ok": true, "result": updates}).to_string()))
+            .collect(),
+    )
+    .await
+}
+
+async fn mock_http(
+    responses: Vec<(&'static str, String)>,
+) -> (StyledBot, JoinHandle<Vec<PollRequest>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move {
         let mut requests = Vec::new();
-        for updates in responses {
+        for (status, response_body) in responses {
             let (mut stream, _) = listener.accept().await.unwrap();
             let at = Instant::now();
             let mut reader = tokio::io::BufReader::new(&mut stream);
@@ -60,15 +76,15 @@ async fn mock_api(responses: Vec<Value>) -> (StyledBot, JoinHandle<Vec<PollReque
             reader.read_exact(&mut body).await.unwrap();
             let payload: Value = serde_json::from_slice(&body).unwrap();
             requests.push(PollRequest {
-                offset: payload["offset"].as_i64().unwrap(),
+                offset: payload["offset"].as_i64().unwrap_or(0),
                 at,
+                payload,
             });
-            let body = json!({"ok": true, "result": updates}).to_string();
             stream
                 .write_all(
                     format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                        body.len()
+                        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response_body}",
+                        response_body.len()
                     )
                     .as_bytes(),
                 )
@@ -80,7 +96,9 @@ async fn mock_api(responses: Vec<Value>) -> (StyledBot, JoinHandle<Vec<PollReque
     });
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let bot = Bot::with_client(TOKEN, client.clone()).set_api_url(url.parse().unwrap());
-    let raw = TgRaw::new(client, url, TOKEN, Arc::new(NoopObserver));
+    // Deliberately separate the raw client endpoint. Polling must keep using
+    // the inner Bot configuration, even when the button client differs.
+    let raw = TgRaw::new(client, "http://127.0.0.1:1", TOKEN, Arc::new(NoopObserver));
     (StyledBot::new(bot, raw, Arc::new(NoopButtonPolicy)), server)
 }
 
@@ -198,11 +216,15 @@ async fn malformed_ids_retry_with_backoff_without_advancing_offset() {
         let mut missing = unknown(201);
         missing.as_object_mut().unwrap().remove("update_id");
         let mut invalid = unknown(201);
-        invalid["update_id"] = json!("broken");
+        invalid["update_id"] = json!("private-fixture-do-not-log");
         let good = message(202, json!({"text": "after error"}));
         let (bot, server) = mock_api(vec![
             json!([message(200, json!({"text": "before error"}))]),
-            json!([missing, good.clone()]),
+            json!([
+                message(201, json!({"text":"not partially delivered"})),
+                missing,
+                good.clone()
+            ]),
             json!([invalid, good.clone()]),
             json!([good]),
             json!([]),
@@ -218,10 +240,10 @@ async fn malformed_ids_retry_with_backoff_without_advancing_offset() {
         assert_eq!(first.id.0, 200);
         assert_text(first, "before error");
         for _ in 0..2 {
-            assert!(matches!(
-                stream.next().await.unwrap(),
-                Err(RequestError::InvalidJson { .. })
-            ));
+            let Err(error) = stream.next().await.unwrap() else {
+                panic!("malformed batch unexpectedly yielded an update");
+            };
+            assert_redacted(error);
         }
         let update = stream.next().await.unwrap().unwrap();
         assert_eq!(update.id.0, 202);
@@ -242,7 +264,7 @@ async fn malformed_ids_retry_with_backoff_without_advancing_offset() {
 }
 
 #[tokio::test]
-async fn polling_characterizes_teloxide_empty_message_loss() {
+async fn polling_preserves_text_entities_and_video_before_deserialization() {
     timeout(DEADLINE, async {
         let (bot, server) = mock_api(vec![
             json!([
@@ -253,26 +275,36 @@ async fn polling_characterizes_teloxide_empty_message_loss() {
             json!([]),
         ])
         .await;
+        #[cfg(feature = "throttle")]
+        let bot = {
+            let (bot, worker) = teloxide::adaptors::Throttle::new(bot, Default::default());
+            tokio::spawn(worker);
+            bot
+        };
         let mut polling = Polling::builder(bot)
             .timeout(Duration::from_secs(1))
             .build();
         let stop = polling.stop_token();
         let mut stream = Box::pin(polling.as_stream());
-        let entity = recover_update(stream.next().await.unwrap().unwrap());
-        let video = recover_update(stream.next().await.unwrap().unwrap());
+        let entity = stream.next().await.unwrap().unwrap();
+        let video = stream.next().await.unwrap().unwrap();
         assert_eq!(entity.id.0, 300);
         assert_eq!(video.id.0, 301);
         let UpdateKind::Message(msg) = entity.kind else {
             panic!("expected text message")
         };
-        // Teloxide has already discarded the original JSON before recover_update.
-        assert!(matches!(msg.kind, MessageKind::Empty {}));
-        assert_eq!(msg.text(), None);
+        assert_eq!(msg.text(), Some("test hi"));
+        let entities = msg.entities().unwrap();
+        assert_eq!(entities.len(), 1);
+        assert_eq!(entities[0].kind, MessageEntityKind::Bold);
         let UpdateKind::Message(msg) = video.kind else {
             panic!("expected video message")
         };
-        assert!(matches!(msg.kind, MessageKind::Empty {}));
-        assert!(msg.video().is_none());
+        let media = msg
+            .video()
+            .expect("video must survive polling deserialization");
+        assert_eq!(media.file.id.0, "vid123");
+        assert!(media.mime_type.is_none());
         assert_text(stream.next().await.unwrap().unwrap(), "tail");
         stop.stop();
         assert!(stream.next().await.is_none());
@@ -286,10 +318,9 @@ async fn polling_characterizes_teloxide_empty_message_loss() {
     .expect("polling did not finish in time");
 }
 
-// A top-level Poll has no MessageKind::Empty fallback: teloxide retains the
-// raw update in Error, so recover_update can actually recover its contents.
+// Top-level Poll entities are sanitized before teloxide deserializes them.
 #[tokio::test]
-async fn polling_recovers_top_level_poll_from_raw_error() {
+async fn polling_sanitizes_top_level_poll_before_deserialization() {
     timeout(DEADLINE, async {
         let poll = json!({
             "update_id": 350,
@@ -329,12 +360,7 @@ async fn polling_recovers_top_level_poll_from_raw_error() {
         let mut stream = Box::pin(polling.as_stream());
         let update = stream.next().await.unwrap().unwrap();
         assert_eq!(update.id.0, 350);
-        assert!(
-            matches!(&update.kind, UpdateKind::Error(raw) if raw["poll"]["question"] == "Which?")
-        );
-        let recovered = recover_update(update);
-        assert_eq!(recovered.id.0, 350);
-        let UpdateKind::Poll(poll) = recovered.kind else {
+        let UpdateKind::Poll(poll) = update.kind else {
             panic!("expected recovered poll")
         };
         assert_eq!(poll.question, "Which?");
@@ -375,4 +401,106 @@ fn raw_webhook_preserves_known_content_and_rejects_bad_ids() {
     assert_eq!(msg.video().unwrap().file.id.0, "vid123");
     assert!(parse_update_tolerant(json!({"future_event": {}})).is_err());
     assert!(parse_update_tolerant(json!({"update_id": "invalid", "future_event": {}})).is_err());
+}
+
+fn assert_redacted(error: RequestError) {
+    assert!(
+        matches!(&error, RequestError::InvalidJson { raw, .. } if raw.as_ref() == "[REDACTED]")
+    );
+    let shown = format!("{error} {error:?}");
+    assert!(!shown.contains("private-fixture-do-not-log"));
+    assert!(!shown.contains(TOKEN));
+}
+
+#[tokio::test]
+async fn request_setters_send_ref_and_typed_api_errors_are_preserved() {
+    timeout(DEADLINE, async {
+        let (bot, server) = mock_http(vec![
+            ("200 OK", json!({"ok": true, "result": [message(0, json!({"text":"zero"}))]}).to_string()),
+            ("200 OK", json!({"ok": true, "result": [message(1, json!({"text":"one"}))]}).to_string()),
+            ("429 Too Many Requests", json!({"ok": false, "error_code":429, "description":"Too Many Requests: retry after 2", "parameters":{"retry_after":2}}).to_string()),
+            ("409 Conflict", json!({"ok":false, "error_code":409, "description":"Conflict: terminated by other getUpdates request; make sure that only one bot instance is running"}).to_string()),
+            ("200 OK", "{private-fixture-do-not-log".to_owned()),
+            ("200 OK", json!({"ok":true, "result":{"private-fixture-do-not-log": true}}).to_string()),
+        ]).await;
+        // The StyledBot outgoing request timeout didn't previously affect its
+        // native getUpdates; preserve the inner client's timeout contract.
+        let bot = bot.with_timeout(Duration::ZERO);
+        let mut req = bot.get_updates().offset(-1).limit(2).timeout(60).allowed_updates([AllowedUpdate::Message]);
+        let result = req.send_ref().await.unwrap();
+        assert_eq!(result[0].id.0, 0);
+        req.payload_mut().offset = Some(1);
+        let result = req.clone().await.unwrap();
+        assert_eq!(result[0].id.0, 1);
+        assert!(matches!(req.send_ref().await, Err(RequestError::RetryAfter(seconds)) if seconds.seconds() == 2));
+        assert!(matches!(req.send_ref().await, Err(RequestError::Api(ApiError::TerminatedByOtherGetUpdates))));
+        assert_redacted(req.send_ref().await.unwrap_err());
+        assert_redacted(req.send().await.unwrap_err());
+        let requests = server.await.unwrap();
+        assert_eq!(requests.iter().map(|r| r.offset).collect::<Vec<_>>(), [-1, 1, 1, 1, 1, 1]);
+        for r in requests {
+            assert_eq!(r.payload, json!({"offset":r.offset, "limit":2, "timeout":60, "allowed_updates":["message"]}));
+        }
+    }).await.expect("getUpdates request test did not finish in time");
+}
+
+#[tokio::test]
+async fn polling_keeps_raw_extensions_and_rejects_offset_overflow() {
+    timeout(DEADLINE, async {
+        let guest = json!({"update_id": 500, "guest_message": {
+            "guest_query_id":"test-query", "text":"guest",
+            "entities":[{"type":"future_entity","offset":0,"length":5}]
+        }});
+        let stopped = json!({"update_id":501,"stopped_message_generation":{
+            "chat":{"id":123,"type":"private","first_name":"Test"}, "draft_id":42
+        }});
+        let overflow = json!({"update_id":i32::MAX, "future_event":{}});
+        let negative = json!({"update_id":-1, "future_event":{}});
+        let fractional = json!({"update_id":1.5, "future_event":{}});
+        let max_safe = unknown((i32::MAX - 1) as u32);
+        let (bot, server) = mock_api(vec![
+            json!([guest.clone(), stopped.clone()]),
+            json!([overflow]),
+            json!([negative]),
+            json!([fractional]),
+            json!([max_safe.clone()]),
+            json!([]),
+        ])
+        .await;
+        let mut polling = Polling::builder(bot)
+            .timeout(Duration::from_secs(1))
+            .backoff_strategy(|_| BACKOFF)
+            .build();
+        let stop = polling.stop_token();
+        let mut stream = Box::pin(polling.as_stream());
+        let update = stream.next().await.unwrap().unwrap();
+        assert!(matches!(&update.kind, UpdateKind::Error(raw) if raw == &guest));
+        assert_eq!(
+            extract_guest_message(&update).unwrap().query_text(),
+            "guest"
+        );
+        let update = stream.next().await.unwrap().unwrap();
+        assert!(matches!(&update.kind, UpdateKind::Error(raw) if raw == &stopped));
+        assert_eq!(
+            extract_stopped_message_generation(&update)
+                .unwrap()
+                .draft_id,
+            42
+        );
+        for _ in 0..3 {
+            assert_redacted(stream.next().await.unwrap().unwrap_err());
+        }
+        let update = stream.next().await.unwrap().unwrap();
+        assert_eq!(update.id.0, (i32::MAX - 1) as u32);
+        assert!(matches!(update.kind, UpdateKind::Error(raw) if raw == max_safe));
+        stop.stop();
+        assert!(stream.next().await.is_none());
+        let requests = server.await.unwrap();
+        assert_eq!(
+            requests.iter().map(|r| r.offset).collect::<Vec<_>>(),
+            [0, 502, 502, 502, 502, i32::MAX as i64]
+        );
+    })
+    .await
+    .expect("extensions/offset test did not finish in time");
 }
