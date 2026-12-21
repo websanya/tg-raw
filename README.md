@@ -19,7 +19,7 @@
   - Redacted token (`RedactedToken`), redirect-free HTTP/2 client builder (`build_telegram_http_client`), typed `teloxide::ApiError` decoding, `429 -> RetryAfter`, and `migrate_to_chat_id` mapping.
 - **Tolerant Update Parser:** `sanitize_update_json`, `parse_update_tolerant`, and `recover_update` for Bot API 10.x fields unknown to `teloxide 0.17`.
 
-- **Local Bot API files (optional Unix `local-api`):** Explicit server-to-volume mapping, read-only streamed downloads and no symlink traversal. See [local file setup](docs/local-api-files.md).
+- **Local Bot API files (optional Unix `local-api`):** Explicit server-to-volume mapping, read-only streamed downloads and no symlink traversal. See [local file setup](docs/local-api-files.md) and the [isolated Docker Compose smoke example](examples/local-bot/README.md).
 
 ## Usage
 

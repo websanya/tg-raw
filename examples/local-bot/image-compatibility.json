@@ -1,0 +1,7 @@
+{
+  "bot_api_version": "10.5",
+  "server_image": "aiogram/telegram-bot-api:10.5@sha256:9ddf7ae4b0858c73d838571a922d53f012aa6fe58e10100348d6c8780f4ed2a0",
+  "recipe": "https://github.com/aiogram/telegram-bot-api/tree/76970f45dfd2eb9d66af543526cd7b116b35558d",
+  "source": "https://github.com/tdlib/telegram-bot-api",
+  "verification": "Reviewed source/registry manifest and binary --version (no network or credentials). Third-party image, not official signed attestation."
+}
