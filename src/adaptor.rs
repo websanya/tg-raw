@@ -188,8 +188,49 @@ impl<P: Payload> HasPayload for StyledRequest<P> {
 #[serde(transparent)]
 struct RawGetUpdates(payloads::GetUpdates);
 
+/// Raw Telegram update JSON object that rejects duplicate `"update_id"` keys
+/// before `serde_json::Value` silently overwrites earlier keys.
+struct RawUpdate(Value);
+
+impl<'de> serde::Deserialize<'de> for RawUpdate {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct RawUpdateVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for RawUpdateVisitor {
+            type Value = RawUpdate;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a Telegram update JSON object")
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::MapAccess<'de>,
+            {
+                let mut obj = serde_json::Map::new();
+                let mut seen_update_id = false;
+                while let Some((key, value)) = map.next_entry::<String, Value>()? {
+                    if key == "update_id" {
+                        if seen_update_id {
+                            return Err(serde::de::Error::custom("duplicate update_id"));
+                        }
+                        seen_update_id = true;
+                    }
+                    obj.insert(key, value);
+                }
+                Ok(RawUpdate(Value::Object(obj)))
+            }
+        }
+
+        deserializer.deserialize_map(RawUpdateVisitor)
+    }
+}
+
 impl Payload for RawGetUpdates {
-    type Output = Vec<Value>;
+    type Output = Vec<RawUpdate>;
     const NAME: &'static str = payloads::GetUpdates::NAME;
 
     fn timeout_hint(&self) -> Option<Duration> {
@@ -197,24 +238,43 @@ impl Payload for RawGetUpdates {
     }
 }
 
-fn invalid_updates_response() -> RequestError {
+fn redacted_updates_error(reason: impl std::fmt::Display) -> RequestError {
     RequestError::InvalidJson {
-        source: Arc::new(serde::de::Error::custom("invalid getUpdates response")),
+        source: Arc::new(serde::de::Error::custom(reason)),
         raw: "[REDACTED]".into(),
     }
 }
 
-fn decode_polling_update(raw: Value) -> Result<Update, RequestError> {
+fn is_empty_message(kind: &UpdateKind) -> bool {
+    matches!(
+        kind,
+        UpdateKind::Message(m)
+            | UpdateKind::EditedMessage(m)
+            | UpdateKind::ChannelPost(m)
+            | UpdateKind::EditedChannelPost(m)
+            | UpdateKind::BusinessMessage(m)
+            | UpdateKind::EditedBusinessMessage(m)
+            if matches!(m.kind, teloxide::types::MessageKind::Empty {})
+    )
+}
+
+fn decode_polling_update(raw: RawUpdate) -> Result<Update, RequestError> {
+    let raw = raw.0;
     // Polling calls UpdateId::as_offset(), which adds one as i32.
     let id = raw
         .get("update_id")
         .and_then(Value::as_u64)
         .filter(|id| *id < i32::MAX as u64)
-        .ok_or_else(invalid_updates_response)? as u32;
+        .ok_or_else(|| redacted_updates_error("invalid update_id"))? as u32;
 
     match crate::parse_update_tolerant(raw.clone()) {
-        Ok(update) if !matches!(update.kind, UpdateKind::Error(_)) => Ok(update),
-        // Keep unknown extension events available to downstream extractors.
+        Ok(update)
+            if !matches!(update.kind, UpdateKind::Error(_)) && !is_empty_message(&update.kind) =>
+        {
+            Ok(update)
+        }
+        // Keep unknown extension events and unrecognized message kinds available
+        // to downstream extractors instead of discarding them as MessageKind::Empty.
         _ => Ok(Update {
             id: UpdateId(id),
             kind: UpdateKind::Error(raw),
@@ -230,7 +290,12 @@ async fn send_tolerant_updates(
         .send()
         .await
         .map_err(|error| match error {
-            RequestError::InvalidJson { .. } => invalid_updates_response(),
+            RequestError::InvalidJson { source, .. } => redacted_updates_error(format!(
+                "invalid getUpdates response ({:?} at line {}, column {})",
+                source.classify(),
+                source.line(),
+                source.column()
+            )),
             other => other,
         })?
         .into_iter()

@@ -81,14 +81,14 @@ the typed result, instead of attempting recovery after content has been lost.
 - Keep teloxide's own Polling engine, request client, endpoint, typed API
   errors, and offset/limit/timeout/allowed_updates setters. Preserve send and
   send_ref behavior (including reuse) and Throttle<StyledBot>.
-- Preserve the original value for unsupported top-level update kinds and parse errors with valid IDs so existing
+- Preserve the original value for unsupported top-level update kinds, unrecognized message content (`MessageKind::Empty`), and parse errors with valid IDs so existing
   guest-message and stopped-generation extractors remain usable.
-- Reject missing, non-integer, negative or out-of-range update IDs as InvalidJson
+- Reject missing, duplicate (`"update_id"` appearing more than once in the same JSON object), non-integer, negative or out-of-range update IDs as InvalidJson
   before returning any partial batch. Zero remains accepted as before; the
   maximum accepted ID is i32::MAX - 1 so the next offset fits in i32.
   Do not invent offsets or silently discard unknown events.
-- Replace invalid-JSON error details at this boundary with fixed, redacted
-  diagnostics. Preserve native typed API errors such as 429 RetryAfter and
+- Replace invalid-JSON error details at this boundary with redacted
+  diagnostics (fixed `"invalid update_id"` for ID failures, or `classify`/`line`/`column` without raw body). Preserve native typed API errors such as 429 RetryAfter and
   409 TerminatedByOtherGetUpdates.
 - Require recovered text, known entities, video/file ID and optional MIME
   field on actual polling. The raw webhook contract stays unchanged. Test

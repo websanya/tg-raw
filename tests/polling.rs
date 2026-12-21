@@ -504,3 +504,157 @@ async fn polling_keeps_raw_extensions_and_rejects_offset_overflow() {
     .await
     .expect("extensions/offset test did not finish in time");
 }
+
+fn assert_no_token_in_error_chain(error: &RequestError) {
+    let shown = format!("{error} {error:?}");
+    assert!(!shown.contains(TOKEN), "token leaked in error: {shown}");
+    let mut source = std::error::Error::source(error);
+    while let Some(err) = source {
+        let s = format!("{err} {err:?}");
+        assert!(!s.contains(TOKEN), "token leaked in error source: {s}");
+        source = err.source();
+    }
+}
+
+#[tokio::test]
+async fn duplicate_update_id_and_proxy_html_fail_redacted_without_advancing_offset() {
+    timeout(DEADLINE, async {
+        let dup_json =
+            r#"{"ok":true,"result":[{"update_id":201,"update_id":900,"future_event":{}}]}"#
+                .to_owned();
+        let proxy_html =
+            "<html><body>502 Bad Gateway private-fixture-do-not-log</body></html>".to_owned();
+        let (bot, server) = mock_http(vec![
+            ("200 OK", dup_json),
+            ("200 OK", proxy_html),
+            (
+                "200 OK",
+                json!({"ok": true, "result": [message(202, json!({"text": "ok"}))]}).to_string(),
+            ),
+            ("200 OK", json!({"ok": true, "result": []}).to_string()),
+        ])
+        .await;
+        let mut polling = Polling::builder(bot)
+            .timeout(Duration::from_secs(1))
+            .backoff_strategy(|_| BACKOFF)
+            .build();
+        let stop = polling.stop_token();
+        let mut stream = Box::pin(polling.as_stream());
+
+        let dup_err = stream.next().await.unwrap().unwrap_err();
+        assert_redacted(dup_err);
+        let html_err = stream.next().await.unwrap().unwrap_err();
+        assert_redacted(html_err);
+
+        let update = stream.next().await.unwrap().unwrap();
+        assert_eq!(update.id.0, 202);
+        assert_text(update, "ok");
+
+        stop.stop();
+        assert!(stream.next().await.is_none());
+        let requests = server.await.unwrap();
+        assert_eq!(
+            requests.iter().map(|r| r.offset).collect::<Vec<_>>(),
+            [0, 0, 0, 203]
+        );
+    })
+    .await
+    .expect("duplicate id / proxy html test did not finish in time");
+}
+
+#[tokio::test]
+async fn malformed_known_event_and_unrecognized_message_content_preserve_raw_json() {
+    timeout(DEADLINE, async {
+        let malformed_msg = json!({
+            "update_id": 600,
+            "message": {
+                "message_id": "bad-id",
+                "date": 1795500000,
+                "chat": {"id": 123, "type": "private", "first_name": "Test"}
+            }
+        });
+        let empty_msg = json!({
+            "update_id": 601,
+            "message": {
+                "message_id": 601,
+                "date": 1795500000,
+                "chat": {"id": 123, "type": "private", "first_name": "Test"},
+                "future_media": {"file_id": "future-1"}
+            }
+        });
+        let neighbor = message(602, json!({"text": "neighbor"}));
+        let (bot, server) = mock_api(vec![
+            json!([malformed_msg.clone(), empty_msg.clone(), neighbor]),
+            json!([]),
+        ])
+        .await;
+        let mut polling = Polling::builder(bot)
+            .timeout(Duration::from_secs(1))
+            .build();
+        let stop = polling.stop_token();
+        let mut stream = Box::pin(polling.as_stream());
+
+        let u1 = stream.next().await.unwrap().unwrap();
+        assert_eq!(u1.id.0, 600);
+        assert!(matches!(u1.kind, UpdateKind::Error(raw) if raw == malformed_msg));
+
+        let u2 = stream.next().await.unwrap().unwrap();
+        assert_eq!(u2.id.0, 601);
+        assert!(matches!(u2.kind, UpdateKind::Error(raw) if raw == empty_msg));
+
+        let u3 = stream.next().await.unwrap().unwrap();
+        assert_eq!(u3.id.0, 602);
+        assert_text(u3, "neighbor");
+
+        stop.stop();
+        assert!(stream.next().await.is_none());
+        let requests = server.await.unwrap();
+        assert_eq!(
+            requests.iter().map(|r| r.offset).collect::<Vec<_>>(),
+            [0, 603]
+        );
+    })
+    .await
+    .expect("malformed/empty message test did not finish in time");
+}
+
+#[tokio::test]
+async fn transport_errors_return_network_error_without_leaking_token() {
+    timeout(DEADLINE, async {
+        // 1. Connection refused on closed loopback port.
+        let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let closed_addr = closed.local_addr().unwrap();
+        drop(closed);
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let bot = Bot::with_client(TOKEN, client.clone())
+            .set_api_url(format!("http://{closed_addr}").parse().unwrap());
+        let raw = TgRaw::new(client.clone(), "http://127.0.0.1:1", TOKEN, Arc::new(NoopObserver));
+        let styled = StyledBot::new(bot, raw, Arc::new(NoopButtonPolicy));
+        let err = styled.get_updates().await.unwrap_err();
+        assert!(matches!(err, RequestError::Network(_)), "got {err:?}");
+        assert_no_token_in_error_chain(&err);
+
+        // 2. Truncated HTTP body (server declares Content-Length: 500 then closes early).
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 512];
+            let _ = stream.read(&mut buf).await;
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 500\r\nConnection: close\r\n\r\n{\"ok\":true")
+                .await;
+            let _ = stream.shutdown().await;
+        });
+        let bot = Bot::with_client(TOKEN, client.clone())
+            .set_api_url(format!("http://{addr}").parse().unwrap());
+        let raw = TgRaw::new(client, "http://127.0.0.1:1", TOKEN, Arc::new(NoopObserver));
+        let styled = StyledBot::new(bot, raw, Arc::new(NoopButtonPolicy));
+        let err = styled.get_updates().await.unwrap_err();
+        assert!(matches!(err, RequestError::Network(_)), "got {err:?}");
+        assert_no_token_in_error_chain(&err);
+        server.await.unwrap();
+    })
+    .await
+    .expect("transport error redaction test did not finish in time");
+}
