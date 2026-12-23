@@ -71,6 +71,8 @@ pub struct StyledBot {
     policy: Arc<dyn ButtonPolicy>,
     icons_tripped: Arc<AtomicBool>,
     timeout: Duration,
+    #[cfg(all(feature = "local-api", unix))]
+    local_files: Option<crate::LocalFileMapping>,
 }
 
 impl std::fmt::Debug for StyledBot {
@@ -90,11 +92,20 @@ impl StyledBot {
             policy,
             icons_tripped: Arc::new(AtomicBool::new(false)),
             timeout: DEFAULT_STYLED_REQUEST_TIMEOUT,
+            #[cfg(all(feature = "local-api", unix))]
+            local_files: None,
         }
     }
 
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
+        self
+    }
+
+    /// Enables local Bot API downloads from an explicitly mapped read-only volume.
+    #[cfg(all(feature = "local-api", unix))]
+    pub fn with_local_files(mut self, files: crate::LocalFileMapping) -> Self {
+        self.local_files = Some(files);
         self
     }
 
@@ -318,8 +329,20 @@ where
     let Ok(mut body) = serde_json::to_value(&payload) else {
         return MultipartRequest::new(bot.inner, payload).send().await;
     };
-    let is_json_media = body.get(media_field).and_then(Value::as_str).is_some();
-    if !is_json_media {
+    let is_json_media = body
+        .get(media_field)
+        .and_then(Value::as_str)
+        .is_some_and(|value| !value.starts_with("attach://"));
+    // A thumbnail or other secondary InputFile can require multipart even
+    // when the primary media is a file_id or URL.
+    let mut needs_attachment = false;
+    payload.copy_files(&mut |file| {
+        needs_attachment |= serde_json::to_value(file)
+            .ok()
+            .and_then(|value| value.as_str().map(|value| value.starts_with("attach://")))
+            .unwrap_or(true);
+    });
+    if !is_json_media || needs_attachment {
         return MultipartRequest::new(bot.inner, payload).send().await;
     }
     let is_group = chat_id_is_group(body.get("chat_id"));
@@ -452,23 +475,122 @@ impl_styled_media_request!(payloads::SendSticker, "sticker");
 impl_styled_media_request!(payloads::SendAnimation, "animation");
 impl_styled_media_request!(payloads::SendPhoto, "photo");
 
+fn validate_cloud_download_path(path: &str) -> std::io::Result<()> {
+    // Relative Bot API file paths are not URLs or host filesystem paths.
+    if path.is_empty()
+        || path.contains(['\\', ':', '?', '#', '%'])
+        || path.split('/').any(|part| matches!(part, "" | "." | ".."))
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "Bot API download path rejected",
+        ));
+    }
+    Ok(())
+}
+
+fn destination_io_error(error: std::io::Error) -> teloxide::DownloadError {
+    let sanitized = match error.raw_os_error() {
+        Some(code) => std::io::Error::from_raw_os_error(code),
+        None => std::io::Error::new(error.kind(), "download destination I/O failed"),
+    };
+    teloxide::DownloadError::Io(Arc::new(sanitized))
+}
+
 impl Download for StyledBot {
-    type Err<'dst> = <Bot as Download>::Err<'dst>;
-    type Fut<'dst> = <Bot as Download>::Fut<'dst>;
+    type Err<'dst> = teloxide::DownloadError;
+    type Fut<'dst> = Pin<Box<dyn Future<Output = Result<(), Self::Err<'dst>>> + Send + 'dst>>;
 
     fn download_file<'dst>(
         &self,
         path: &str,
         destination: &'dst mut (dyn AsyncWrite + Unpin + Send),
     ) -> Self::Fut<'dst> {
-        self.inner.download_file(path, destination)
+        #[cfg(all(feature = "local-api", unix))]
+        if path.starts_with('/') {
+            use crate::local_files::download_error;
+            let path = path.to_owned();
+            let files = self.local_files.clone();
+            return Box::pin(async move {
+                let files = files.ok_or_else(crate::local_files::not_configured)?;
+                let mut file = files.open_download(&path).await.map_err(download_error)?;
+                tokio::io::copy(&mut file, destination)
+                    .await
+                    .map_err(destination_io_error)?;
+                Ok(())
+            });
+        }
+        #[cfg(not(all(feature = "local-api", unix)))]
+        if path.starts_with('/') {
+            return Box::pin(async move {
+                Err(teloxide::DownloadError::Io(Arc::new(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "local Bot API downloads require Unix and the local-api feature",
+                ))))
+            });
+        }
+        if let Err(error) = validate_cloud_download_path(path) {
+            return Box::pin(async move { Err(teloxide::DownloadError::Io(Arc::new(error))) });
+        }
+        use futures_util::StreamExt as _;
+        use tokio::io::AsyncWriteExt as _;
+        let mut stream = self.inner.download_file_stream(path);
+        Box::pin(async move {
+            while let Some(chunk) = stream.next().await {
+                let chunk =
+                    chunk.map_err(|error| teloxide::DownloadError::from(error.without_url()))?;
+                destination
+                    .write_all(&chunk)
+                    .await
+                    .map_err(destination_io_error)?;
+            }
+            destination.flush().await.map_err(destination_io_error)?;
+            Ok(())
+        })
     }
 
-    type StreamErr = <Bot as Download>::StreamErr;
-    type Stream = <Bot as Download>::Stream;
+    type StreamErr = teloxide::DownloadError;
+    type Stream =
+        Pin<Box<dyn futures_util::Stream<Item = Result<bytes::Bytes, Self::StreamErr>> + Send>>;
 
     fn download_file_stream(&self, path: &str) -> Self::Stream {
-        self.inner.download_file_stream(path)
+        use futures_util::{StreamExt as _, TryStreamExt as _};
+        #[cfg(all(feature = "local-api", unix))]
+        if path.starts_with('/') {
+            use crate::local_files::download_error;
+            let path = path.to_owned();
+            let files = self.local_files.clone();
+            return futures_util::stream::once(async move {
+                let files = files.ok_or_else(crate::local_files::not_configured)?;
+                let file = files.open_download(&path).await.map_err(download_error)?;
+                Ok::<_, teloxide::DownloadError>(
+                    tokio_util::io::ReaderStream::with_capacity(file, 64 * 1024)
+                        .map_err(download_error),
+                )
+            })
+            .try_flatten()
+            .boxed();
+        }
+        #[cfg(not(all(feature = "local-api", unix)))]
+        if path.starts_with('/') {
+            return futures_util::stream::once(async move {
+                Err(teloxide::DownloadError::Io(Arc::new(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "local Bot API downloads require Unix and the local-api feature",
+                ))))
+            })
+            .boxed();
+        }
+        if let Err(error) = validate_cloud_download_path(path) {
+            return futures_util::stream::once(async move {
+                Err(teloxide::DownloadError::Io(Arc::new(error)))
+            })
+            .boxed();
+        }
+        self.inner
+            .download_file_stream(path)
+            .map_err(|error| teloxide::DownloadError::from(error.without_url()))
+            .boxed()
     }
 }
 
