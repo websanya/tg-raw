@@ -96,3 +96,11 @@ impl ButtonPolicy for MyPolicy {
 ## License
 
 MIT
+
+
+## Tracking Bot API changes
+
+The [schema watch](docs/bot-api-watch.md) compares a reviewed Bot API snapshot
+with the current official changelog and JSON mirror. It produces a semantic
+diff, compatibility hints and fixture descriptors before any implementation.
+Nightly reporting needs no bot token; draft PR publication is opt-in.
