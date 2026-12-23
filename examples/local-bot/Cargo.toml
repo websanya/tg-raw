@@ -1,0 +1,18 @@
+[package]
+name = "tg-raw-local-bot-smoke"
+version = "0.1.0"
+edition = "2024"
+publish = false
+rust-version = "1.94"
+
+[dependencies]
+tg-raw = { path = "../..", features = ["local-api"] }
+teloxide = { version = "0.17.0", default-features = false, features = ["rustls", "webhooks-axum"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time", "net", "io-util"] }
+futures-util = "0.3"
+anyhow = "1"
+
+[dev-dependencies]
+serde_json = "1"
+axum = "0.8"
+tower = { version = "0.5", features = ["util"] }

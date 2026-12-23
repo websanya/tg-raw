@@ -1,0 +1,10 @@
+services:
+  telegram-bot-api:
+    command: ["--dir=/var/lib/telegram-bot-api", "--files-dir=/tmp/telegram-bot-api", "--temp-dir=/tmp/telegram-bot-api", "--http-port=8081", "--verbosity=1", "--local"]
+  bot:
+    environment:
+      BOT_MODE: ${BOT_MODE:-polling}
+      LOCAL_SERVER_ROOT: /tmp/telegram-bot-api
+      LOCAL_MOUNT_ROOT: /mnt/bot-api
+    volumes:
+      - api-files:/mnt/bot-api:ro

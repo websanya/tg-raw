@@ -1,0 +1,10 @@
+**
+!Cargo.toml
+!src/
+!src/**
+!examples/
+!examples/local-bot/
+!examples/local-bot/Cargo.toml
+!examples/local-bot/Cargo.lock
+!examples/local-bot/src/
+!examples/local-bot/src/**
