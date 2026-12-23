@@ -18,7 +18,6 @@
   - `sendMessage` with Bot API 10.2+ `ephemeral_message_parameters`, `editEphemeralMessageText`, `deleteEphemeralMessage`, `sendMessageDraft` (Bot API 10.5 native `"Thinking..."` placeholder), `getChatMember`, `setChatMemberTag`.
   - Redacted token (`RedactedToken`), redirect-free HTTP/2 client builder (`build_telegram_http_client`), typed `teloxide::ApiError` decoding, `429 -> RetryAfter`, and `migrate_to_chat_id` mapping.
 - **Tolerant Update Parser:** `sanitize_update_json`, `parse_update_tolerant`, and `recover_update` for Bot API 10.x fields unknown to `teloxide 0.17`. `StyledBot::get_updates` sanitizes raw JSON before teloxide deserializes the batch, preserving messages with newer entities or missing optional MIME type. Unsupported update kinds and unrecognized message content (`MessageKind::Empty`) keep the original JSON in `UpdateKind::Error` for extension handlers (note: teloxide's default `Dispatcher` logs `UpdateKind::Error` payloads, so intercept them before dispatch if user content must stay out of logs). **Breaking change (0.4.0):** `StyledBot`'s `Requester::GetUpdates` associated type changed from `JsonRequest<GetUpdates>` to `StyledRequest<GetUpdates>` (prefer `<StyledBot as Requester>::GetUpdates`). With a plain teloxide Bot, `recover_update` cannot recover content already discarded as `MessageKind::Empty`. See [polling compatibility tests](docs/polling-regression.md).
-
 - **Local Bot API files (optional Unix `local-api`):** Explicit server-to-volume mapping, read-only streamed downloads and no symlink traversal. See [local file setup](docs/local-api-files.md) and the [isolated Docker Compose smoke example](examples/local-bot/README.md).
 
 ## Usage
@@ -27,7 +26,7 @@ Add this dependency to `Cargo.toml`.
 
 ```toml
 [dependencies]
-tg-raw = { git = "https://github.com/websanya/tg-raw.git", tag = "v0.3.0", features = ["throttle", "rich"] }
+tg-raw = { git = "https://github.com/websanya/tg-raw.git", tag = "v0.4.0", features = ["throttle", "rich"] }
 ```
 
 Try the default button theme in `src/main.rs`. This example runs locally without a bot token.

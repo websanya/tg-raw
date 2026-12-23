@@ -1,6 +1,6 @@
 [package]
 name = "tg-raw"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 description = "Teloxide-idiomatic Rust shim for Telegram Bot API 9.2-10.5 (ephemeral messages/commands, drafts, member tags, styled/disabled buttons, guest mode, polls 10.x, rich messages, BotFullInfo)"
 repository = "https://github.com/websanya/tg-raw"
