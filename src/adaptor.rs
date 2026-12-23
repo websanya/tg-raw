@@ -62,6 +62,7 @@ impl ButtonPolicy for NoopButtonPolicy {
 
 /// `teloxide::Bot` adaptor that injects Bot API 10.5 button fields on outgoing requests.
 ///
+/// Incoming getUpdates responses are sanitized before teloxide deserializes updates.
 /// Wrap with `Throttle::new(styled_bot, limits)` (i.e. `Throttle<StyledBot>`) so all
 /// Telegram rate limits stay intact and every message goes out in a single HTTP request.
 #[derive(Clone)]
@@ -188,6 +189,167 @@ impl<P: Payload> HasPayload for StyledRequest<P> {
     }
 
     fn payload_mut(&mut self) -> &mut Self::Payload {
+        &mut self.payload
+    }
+}
+
+// Keep teloxide's transport and error mapping, but deserialize the result
+// before MessageKind::Empty can discard the original message content.
+#[derive(Serialize)]
+#[serde(transparent)]
+struct RawGetUpdates(payloads::GetUpdates);
+
+/// Raw Telegram update JSON object that rejects duplicate `"update_id"` keys
+/// before `serde_json::Value` silently overwrites earlier keys.
+struct RawUpdate(Value);
+
+impl<'de> serde::Deserialize<'de> for RawUpdate {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct RawUpdateVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for RawUpdateVisitor {
+            type Value = RawUpdate;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a Telegram update JSON object")
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::MapAccess<'de>,
+            {
+                let mut obj = serde_json::Map::new();
+                let mut seen_update_id = false;
+                while let Some((key, value)) = map.next_entry::<String, Value>()? {
+                    if key == "update_id" {
+                        if seen_update_id {
+                            return Err(serde::de::Error::custom("duplicate update_id"));
+                        }
+                        seen_update_id = true;
+                    }
+                    obj.insert(key, value);
+                }
+                Ok(RawUpdate(Value::Object(obj)))
+            }
+        }
+
+        deserializer.deserialize_map(RawUpdateVisitor)
+    }
+}
+
+impl Payload for RawGetUpdates {
+    type Output = Vec<RawUpdate>;
+    const NAME: &'static str = payloads::GetUpdates::NAME;
+
+    fn timeout_hint(&self) -> Option<Duration> {
+        self.0.timeout_hint()
+    }
+}
+
+fn redacted_updates_error(reason: impl std::fmt::Display) -> RequestError {
+    RequestError::InvalidJson {
+        source: Arc::new(serde::de::Error::custom(reason)),
+        raw: "[REDACTED]".into(),
+    }
+}
+
+fn is_empty_message(kind: &UpdateKind) -> bool {
+    matches!(
+        kind,
+        UpdateKind::Message(m)
+            | UpdateKind::EditedMessage(m)
+            | UpdateKind::ChannelPost(m)
+            | UpdateKind::EditedChannelPost(m)
+            | UpdateKind::BusinessMessage(m)
+            | UpdateKind::EditedBusinessMessage(m)
+            if matches!(m.kind, teloxide::types::MessageKind::Empty {})
+    )
+}
+
+fn decode_polling_update(raw: RawUpdate) -> Result<Update, RequestError> {
+    let raw = raw.0;
+    // Polling calls UpdateId::as_offset(), which adds one as i32.
+    let id = raw
+        .get("update_id")
+        .and_then(Value::as_u64)
+        .filter(|id| *id < i32::MAX as u64)
+        .ok_or_else(|| redacted_updates_error("invalid update_id"))? as u32;
+
+    match crate::parse_update_tolerant(raw.clone()) {
+        Ok(update)
+            if !matches!(update.kind, UpdateKind::Error(_)) && !is_empty_message(&update.kind) =>
+        {
+            Ok(update)
+        }
+        // Keep unknown extension events and unrecognized message kinds available
+        // to downstream extractors instead of discarding them as MessageKind::Empty.
+        _ => Ok(Update {
+            id: UpdateId(id),
+            kind: UpdateKind::Error(raw),
+        }),
+    }
+}
+
+async fn send_tolerant_updates(
+    bot: Bot,
+    payload: payloads::GetUpdates,
+) -> Result<Vec<Update>, RequestError> {
+    JsonRequest::new(bot, RawGetUpdates(payload))
+        .send()
+        .await
+        .map_err(|error| match error {
+            RequestError::InvalidJson { source, .. } => redacted_updates_error(format!(
+                "invalid getUpdates response ({:?} at line {}, column {})",
+                source.classify(),
+                source.line(),
+                source.column()
+            )),
+            other => other,
+        })?
+        .into_iter()
+        .map(decode_polling_update)
+        .collect()
+}
+
+impl Request for StyledRequest<payloads::GetUpdates> {
+    type Err = RequestError;
+    type Send = Pin<Box<dyn Future<Output = Result<Output<Self>, Self::Err>> + Send>>;
+    type SendRef = Pin<Box<dyn Future<Output = Result<Output<Self>, Self::Err>> + Send>>;
+
+    fn send(self) -> Self::Send {
+        Box::pin(send_tolerant_updates(self.bot.inner, self.payload))
+    }
+
+    fn send_ref(&self) -> Self::SendRef {
+        Box::pin(send_tolerant_updates(
+            self.bot.inner.clone(),
+            self.payload.clone(),
+        ))
+    }
+}
+
+impl IntoFuture for StyledRequest<payloads::GetUpdates> {
+    type Output = Result<Output<Self>, RequestError>;
+    type IntoFuture = <Self as Request>::Send;
+
+    fn into_future(self) -> Self::IntoFuture {
+        self.send()
+    }
+}
+
+impl std::ops::Deref for StyledRequest<payloads::GetUpdates> {
+    type Target = payloads::GetUpdates;
+
+    fn deref(&self) -> &Self::Target {
+        &self.payload
+    }
+}
+
+impl std::ops::DerefMut for StyledRequest<payloads::GetUpdates> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.payload
     }
 }
@@ -598,7 +760,7 @@ impl Download for StyledBot {
 impl Requester for StyledBot {
     type Err = RequestError;
 
-    type GetUpdates = <Bot as Requester>::GetUpdates;
+    type GetUpdates = StyledRequest<payloads::GetUpdates>;
     type SetWebhook = <Bot as Requester>::SetWebhook;
     type DeleteWebhook = <Bot as Requester>::DeleteWebhook;
     type GetWebhookInfo = <Bot as Requester>::GetWebhookInfo;
@@ -766,7 +928,7 @@ impl Requester for StyledBot {
     type GetGameHighScores = <Bot as Requester>::GetGameHighScores;
 
     fn get_updates(&self) -> Self::GetUpdates {
-        self.inner.get_updates()
+        StyledRequest::new(self.clone(), payloads::GetUpdates::default())
     }
 
     fn set_webhook(&self, url: Url) -> Self::SetWebhook {
