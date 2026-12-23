@@ -1,0 +1,45 @@
+name: Local Bot API example
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'examples/local-bot/**'
+      - 'Cargo.toml'
+      - 'src/**'
+      - '.github/workflows/local-bot-example.yml'
+  pull_request:
+    paths:
+      - 'examples/local-bot/**'
+      - 'Cargo.toml'
+      - 'src/**'
+      - '.github/workflows/local-bot-example.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-bot-example-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: "1.100.1"
+          components: rustfmt, clippy
+      - run: cargo fmt --manifest-path examples/local-bot/Cargo.toml -- --check
+      - run: cargo test --manifest-path examples/local-bot/Cargo.toml --locked
+      - run: cargo clippy --manifest-path examples/local-bot/Cargo.toml --all-targets --locked -- -D warnings
+      - run: python3 examples/local-bot/check-example.py --runtime
+      - name: Build and smoke-check sample container (no runtime credentials)
+        run: |
+          docker build -f examples/local-bot/Dockerfile -t tg-raw-fixture:ci .
+          output=$(docker run --rm --network none tg-raw-fixture:ci 2>&1 || true)
+          echo "$output" | grep -q "required environment variable BOT_TOKEN is missing"
