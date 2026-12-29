@@ -1,5 +1,9 @@
 # tg-raw
 
+[![CI](https://github.com/websanya/tg-raw/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/websanya/tg-raw/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/websanya/tg-raw)](https://github.com/websanya/tg-raw/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+
 `tg-raw` adds Telegram Bot API features to Rust bots that use `teloxide 0.17`. It shares the bot's HTTP client and forbids unsafe code.
 
 [SlovoBot Pro](https://github.com/websanya/slovobot-pro) and [Ironscribe](https://github.com/websanya/ironscribe) both use this crate. Each bot keeps its own database, application state and UI text.
@@ -93,6 +97,10 @@ impl ButtonPolicy for MyPolicy {
     }
 }
 ```
+
+---
+
+[Support tg-raw on Boosty](https://boosty.to/websanya)
 
 ## License
 
