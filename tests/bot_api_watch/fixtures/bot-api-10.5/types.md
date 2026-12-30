@@ -1,0 +1,364 @@
+# Bot API types
+
+> All Bot API methods are listed in the [Bot API index](/bots/api.md).
+
+## Getting updates
+
+- [Update](/bots/api/types/update.md): an incoming update.
+- [WebhookInfo](/bots/api/types/webhookinfo.md): Describes the current status of a webhook.
+
+## Available types
+
+- [BotFullInfo](/bots/api/types/botfullinfo.md): This object contains full information about the bot itself.
+- [User](/bots/api/types/user.md): a Telegram user or bot.
+- [Chat](/bots/api/types/chat.md): a chat.
+- [ChatFullInfo](/bots/api/types/chatfullinfo.md): This object contains full information about a chat.
+- [Message](/bots/api/types/message.md): a message.
+- [MessageId](/bots/api/types/messageid.md): a unique message identifier.
+- [InaccessibleMessage](/bots/api/types/inaccessiblemessage.md): This object describes a message that was deleted or is otherwise inaccessible to the bot.
+- [MaybeInaccessibleMessage](/bots/api/types/maybeinaccessiblemessage.md): This object describes a message that can be inaccessible to the bot.
+- [MessageEntity](/bots/api/types/messageentity.md): one special entity in a text message.
+- [TextQuote](/bots/api/types/textquote.md): This object contains information about the quoted part of a message that is replied to by the given message.
+- [ExternalReplyInfo](/bots/api/types/externalreplyinfo.md): This object contains information about a message that is being replied to, which may come from another chat or forum topic.
+- [ReplyParameters](/bots/api/types/replyparameters.md): Describes reply parameters for the message that is being sent.
+- [EphemeralMessageParameters](/bots/api/types/ephemeralmessageparameters.md): Describes the parameters of an ephemeral message to be sent.
+- [MessageOrigin](/bots/api/types/messageorigin.md): This object describes the origin of a message.
+- [MessageOriginUser](/bots/api/types/messageoriginuser.md): The message was originally sent by a known user.
+- [MessageOriginHiddenUser](/bots/api/types/messageoriginhiddenuser.md): The message was originally sent by an unknown user.
+- [MessageOriginChat](/bots/api/types/messageoriginchat.md): The message was originally sent on behalf of a chat to a group chat.
+- [MessageOriginChannel](/bots/api/types/messageoriginchannel.md): The message was originally sent to a channel chat.
+- [PhotoSize](/bots/api/types/photosize.md): one size of a photo or a file / sticker thumbnail.
+- [Animation](/bots/api/types/animation.md): an animation file (GIF or H.264/MPEG-4 AVC video without sound).
+- [Audio](/bots/api/types/audio.md): an audio file to be treated as music by the Telegram clients.
+- [Document](/bots/api/types/document.md): a general file (as opposed to photos, voice messages and audio files).
+- [LivePhoto](/bots/api/types/livephoto.md): a live photo.
+- [Story](/bots/api/types/story.md): a story.
+- [VideoQuality](/bots/api/types/videoquality.md): a video file of a specific quality.
+- [Video](/bots/api/types/video.md): a video file.
+- [VideoNote](/bots/api/types/videonote.md): a video message.
+- [Voice](/bots/api/types/voice.md): a voice note.
+- [Widget](/bots/api/types/widget.md): This object describes an HTML widget.
+- [PaidMediaInfo](/bots/api/types/paidmediainfo.md): Describes the paid media added to a message.
+- [PaidMedia](/bots/api/types/paidmedia.md): This object describes paid media.
+- [PaidMediaLivePhoto](/bots/api/types/paidmedialivephoto.md): The paid media is a live photo.
+- [PaidMediaPhoto](/bots/api/types/paidmediaphoto.md): The paid media is a photo.
+- [PaidMediaPreview](/bots/api/types/paidmediapreview.md): The paid media isn't available before the payment.
+- [PaidMediaVideo](/bots/api/types/paidmediavideo.md): The paid media is a video.
+- [Contact](/bots/api/types/contact.md): a phone contact.
+- [Dice](/bots/api/types/dice.md): an animated emoji that displays a random value.
+- [Link](/bots/api/types/link.md): Represents an HTTP link.
+- [PollMedia](/bots/api/types/pollmedia.md): At most **one** of the optional fields can be present in any given object.
+- [InputPollMedia](/bots/api/types/inputpollmedia.md): the content of a poll description or a quiz explanation to be sent.
+- [InputPollOptionMedia](/bots/api/types/inputpolloptionmedia.md): the content of a poll option to be sent.
+- [PollOption](/bots/api/types/polloption.md): This object contains information about one answer option in a poll.
+- [InputPollOption](/bots/api/types/inputpolloption.md): This object contains information about one answer option in a poll to be sent.
+- [PollAnswer](/bots/api/types/pollanswer.md): an answer of a user in a non-anonymous poll.
+- [Poll](/bots/api/types/poll.md): This object contains information about a poll.
+- [ChecklistTask](/bots/api/types/checklisttask.md): Describes a task in a checklist.
+- [Checklist](/bots/api/types/checklist.md): Describes a checklist.
+- [InputChecklistTask](/bots/api/types/inputchecklisttask.md): Describes a task to add to a checklist.
+- [InputChecklist](/bots/api/types/inputchecklist.md): Describes a checklist to create.
+- [Location](/bots/api/types/location.md): a point on the map.
+- [Venue](/bots/api/types/venue.md): a venue.
+- [WebAppData](/bots/api/types/webappdata.md): Describes data sent from a Web App to the bot.
+- [ProximityAlertTriggered](/bots/api/types/proximityalerttriggered.md): the content of a service message, sent whenever a user in the chat triggers a proximity alert set by another user.
+- [MessageAutoDeleteTimerChanged](/bots/api/types/messageautodeletetimerchanged.md): a service message about a change in auto-delete timer settings.
+- [ManagedBotCreated](/bots/api/types/managedbotcreated.md): This object contains information about the bot that was created to be managed by the current bot.
+- [ManagedBotUpdated](/bots/api/types/managedbotupdated.md): This object contains information about the creation, token update, or owner update of a bot that is managed by the current bot.
+- [BotSubscriptionUpdated](/bots/api/types/botsubscriptionupdated.md): This object contains information about changes to a user payment subscription toward the current bot.
+- [MessageGenerationStopped](/bots/api/types/messagegenerationstopped.md): This object describes an update about a user stopping message generation.
+- [PollOptionAdded](/bots/api/types/polloptionadded.md): Describes a service message about an option added to a poll.
+- [PollOptionDeleted](/bots/api/types/polloptiondeleted.md): Describes a service message about an option deleted from a poll.
+- [ChatBoostAdded](/bots/api/types/chatboostadded.md): a service message about a user boosting a chat.
+- [BackgroundFill](/bots/api/types/backgroundfill.md): This object describes the way a background is filled based on the selected colors.
+- [BackgroundFillSolid](/bots/api/types/backgroundfillsolid.md): The background is filled using the selected color.
+- [BackgroundFillGradient](/bots/api/types/backgroundfillgradient.md): The background is a gradient fill.
+- [BackgroundFillFreeformGradient](/bots/api/types/backgroundfillfreeformgradient.md): The background is a freeform gradient that rotates after every message in the chat.
+- [BackgroundType](/bots/api/types/backgroundtype.md): This object describes the type of a background.
+- [BackgroundTypeFill](/bots/api/types/backgroundtypefill.md): The background is automatically filled based on the selected colors.
+- [BackgroundTypeWallpaper](/bots/api/types/backgroundtypewallpaper.md): The background is a wallpaper in the JPEG format.
+- [BackgroundTypePattern](/bots/api/types/backgroundtypepattern.md): The background is a .PNG or .TGV (gzipped subset of SVG with MIME type "application/x-tgwallpattern") pattern to be combined with the background fill chosen by the user.
+- [BackgroundTypeChatTheme](/bots/api/types/backgroundtypechattheme.md): The background is taken directly from a built-in chat theme.
+- [ChatBackground](/bots/api/types/chatbackground.md): a chat background.
+- [ChecklistTasksDone](/bots/api/types/checklisttasksdone.md): Describes a service message about checklist tasks marked as done or not done.
+- [ChecklistTasksAdded](/bots/api/types/checklisttasksadded.md): Describes a service message about tasks added to a checklist.
+- [CommunityChatAdded](/bots/api/types/communitychatadded.md): Describes a service message about a chat or a bot being added to a community.
+- [CommunityChatJoined](/bots/api/types/communitychatjoined.md): Describes a service message about a chat being joined by a user from a community.
+- [CommunityChatRemoved](/bots/api/types/communitychatremoved.md): Describes a service message about a chat or a bot being removed from a community.
+- [ForumTopicCreated](/bots/api/types/forumtopiccreated.md): a service message about a new forum topic created in the chat.
+- [ForumTopicClosed](/bots/api/types/forumtopicclosed.md): a service message about a forum topic closed in the chat.
+- [ForumTopicEdited](/bots/api/types/forumtopicedited.md): a service message about an edited forum topic.
+- [ForumTopicReopened](/bots/api/types/forumtopicreopened.md): a service message about a forum topic reopened in the chat.
+- [GeneralForumTopicHidden](/bots/api/types/generalforumtopichidden.md): a service message about the General forum topic hidden in the chat.
+- [GeneralForumTopicUnhidden](/bots/api/types/generalforumtopicunhidden.md): a service message about the General forum topic unhidden in the chat.
+- [SharedUser](/bots/api/types/shareduser.md): This object contains information about a user that was shared with the bot using a KeyboardButtonRequestUsers button.
+- [UsersShared](/bots/api/types/usersshared.md): This object contains information about the users whose identifiers were shared with the bot using a KeyboardButtonRequestUsers button.
+- [ChatShared](/bots/api/types/chatshared.md): This object contains information about a chat that was shared with the bot using a KeyboardButtonRequestChat button.
+- [WriteAccessAllowed](/bots/api/types/writeaccessallowed.md): a service message about a user allowing a bot to write messages after adding it to the attachment menu, launching a Web App from a link, or accepting an explicit request from a Web App sent by the method requestWriteAccess, or about a user being invited to the private chat with the bot by the owner of the bot.
+- [VideoChatScheduled](/bots/api/types/videochatscheduled.md): a service message about a video chat scheduled in the chat.
+- [VideoChatStarted](/bots/api/types/videochatstarted.md): a service message about a video chat started in the chat.
+- [VideoChatEnded](/bots/api/types/videochatended.md): a service message about a video chat ended in the chat.
+- [VideoChatParticipantsInvited](/bots/api/types/videochatparticipantsinvited.md): a service message about new members invited to a video chat.
+- [PaidMessagePriceChanged](/bots/api/types/paidmessagepricechanged.md): Describes a service message about a change in the price of paid messages within a chat.
+- [DirectMessagePriceChanged](/bots/api/types/directmessagepricechanged.md): Describes a service message about a change in the price of direct messages sent to a channel chat.
+- [SuggestedPostApproved](/bots/api/types/suggestedpostapproved.md): Describes a service message about the approval of a suggested post.
+- [SuggestedPostApprovalFailed](/bots/api/types/suggestedpostapprovalfailed.md): Describes a service message about the failed approval of a suggested post.
+- [SuggestedPostDeclined](/bots/api/types/suggestedpostdeclined.md): Describes a service message about the rejection of a suggested post.
+- [SuggestedPostPaid](/bots/api/types/suggestedpostpaid.md): Describes a service message about a successful payment for a suggested post.
+- [SuggestedPostRefunded](/bots/api/types/suggestedpostrefunded.md): Describes a service message about a payment refund for a suggested post.
+- [PaidMessagesWaived](/bots/api/types/paidmessageswaived.md): Describes a service message about the sender of the message using a link of the other user, which allows sending messages to the user without paying Telegram Stars.
+- [TonWalletTransfer](/bots/api/types/tonwallettransfer.md): Describes a service message about a transfer with a TON wallet.
+- [GiveawayCreated](/bots/api/types/giveawaycreated.md): a service message about the creation of a scheduled giveaway.
+- [Giveaway](/bots/api/types/giveaway.md): a message about a scheduled giveaway.
+- [GiveawayWinners](/bots/api/types/giveawaywinners.md): a message about the completion of a giveaway with public winners.
+- [GiveawayCompleted](/bots/api/types/giveawaycompleted.md): a service message about the completion of a giveaway without public winners.
+- [LinkPreviewOptions](/bots/api/types/linkpreviewoptions.md): Describes the options used for link preview generation.
+- [SuggestedPostPrice](/bots/api/types/suggestedpostprice.md): Describes the price of a suggested post.
+- [SuggestedPostInfo](/bots/api/types/suggestedpostinfo.md): Contains information about a suggested post.
+- [SuggestedPostParameters](/bots/api/types/suggestedpostparameters.md): Contains parameters of a post that is being suggested by the bot.
+- [DirectMessagesTopic](/bots/api/types/directmessagestopic.md): Describes a topic of a direct messages chat.
+- [UserProfilePhotos](/bots/api/types/userprofilephotos.md): a user's profile pictures.
+- [UserProfileAudios](/bots/api/types/userprofileaudios.md): the audios displayed on a user's profile.
+- [File](/bots/api/types/file.md): a file ready to be downloaded.
+- [WebAppInfo](/bots/api/types/webappinfo.md): Describes a Web App.
+- [ReplyKeyboardMarkup](/bots/api/types/replykeyboardmarkup.md): a custom keyboard with reply options (see Introduction to bots for details and examples).
+- [KeyboardButton](/bots/api/types/keyboardbutton.md): one button of the reply keyboard.
+- [KeyboardButtonRequestUsers](/bots/api/types/keyboardbuttonrequestusers.md): This object defines the criteria used to request suitable users.
+- [KeyboardButtonRequestChat](/bots/api/types/keyboardbuttonrequestchat.md): This object defines the criteria used to request a suitable chat.
+- [KeyboardButtonRequestManagedBot](/bots/api/types/keyboardbuttonrequestmanagedbot.md): This object defines the parameters for the creation of a managed bot.
+- [KeyboardButtonPollType](/bots/api/types/keyboardbuttonpolltype.md): the type of a poll, which is allowed to be created and sent when the corresponding button is pressed.
+- [ReplyKeyboardRemove](/bots/api/types/replykeyboardremove.md): Upon receiving a message with this object, Telegram clients will remove the current custom keyboard and display the default letter-keyboard.
+- [InlineKeyboardMarkup](/bots/api/types/inlinekeyboardmarkup.md): an inline keyboard that appears right next to the message it belongs to.
+- [InlineKeyboardButton](/bots/api/types/inlinekeyboardbutton.md): one button of an inline keyboard.
+- [LoginUrl](/bots/api/types/loginurl.md): a parameter of the inline keyboard button used to automatically authorize a user.
+- [SwitchInlineQueryChosenChat](/bots/api/types/switchinlinequerychosenchat.md): an inline button that switches the current user to inline mode in a chosen chat, with an optional default inline query.
+- [CopyTextButton](/bots/api/types/copytextbutton.md): an inline keyboard button that copies specified text to the clipboard.
+- [DisabledButton](/bots/api/types/disabledbutton.md): a disabled button which does nothing.
+- [CallbackQuery](/bots/api/types/callbackquery.md): an incoming callback query from a callback button in an inline keyboard or in a rich message.
+- [WidgetQueryType](/bots/api/types/widgetquerytype.md): This object describes the type of a query from a widget.
+- [WidgetQueryTypeData](/bots/api/types/widgetquerytypedata.md): The query contains data for the bot.
+- [WidgetQueryTypeSignData](/bots/api/types/widgetquerytypesigndata.md): The query contains data signed by a TON wallet of the user who sent the query.
+- [WidgetQueryTypeSentTransaction](/bots/api/types/widgetquerytypesenttransaction.md): The query notifies the bot about a transaction sent from a TON wallet of the user who sent the query.
+- [WidgetQueryWallet](/bots/api/types/widgetquerywallet.md): This object describes a TON wallet of the user, which is used in a query from a widget.
+- [WidgetQuery](/bots/api/types/widgetquery.md): an incoming query from a widget in a message sent by the bot or via the bot.
+- [SharedWidgetQuery](/bots/api/types/sharedwidgetquery.md): an incoming query from a forwarded message with a shared widget created by the bot.
+- [ForceReply](/bots/api/types/forcereply.md): Upon receiving a message with this object, Telegram clients will display a reply interface to the user (act as if the user has selected the bot's message and tapped 'Reply').
+- [Community](/bots/api/types/community.md): Represents a community (a group of chats).
+- [ChatPhoto](/bots/api/types/chatphoto.md): a chat photo.
+- [ChatInviteLink](/bots/api/types/chatinvitelink.md): Represents an invite link for a chat.
+- [ChatAdministratorRights](/bots/api/types/chatadministratorrights.md): Represents the rights of an administrator in a chat.
+- [ChatMemberUpdated](/bots/api/types/chatmemberupdated.md): changes in the status of a chat member.
+- [ChatMember](/bots/api/types/chatmember.md): This object contains information about one member of a chat.
+- [ChatMemberOwner](/bots/api/types/chatmemberowner.md): Represents a chat member that owns the chat and has all administrator privileges.
+- [ChatMemberAdministrator](/bots/api/types/chatmemberadministrator.md): Represents a chat member that has some additional privileges.
+- [ChatMemberMember](/bots/api/types/chatmembermember.md): Represents a chat member that has no additional privileges or restrictions.
+- [ChatMemberRestricted](/bots/api/types/chatmemberrestricted.md): Represents a chat member that is under certain restrictions in the chat.
+- [ChatMemberLeft](/bots/api/types/chatmemberleft.md): Represents a chat member that isn't currently a member of the chat, but may join it themselves.
+- [ChatMemberBanned](/bots/api/types/chatmemberbanned.md): Represents a chat member that was banned in the chat and can't return to the chat or view chat messages.
+- [ChatJoinRequest](/bots/api/types/chatjoinrequest.md): Represents a join request sent to a chat.
+- [ChatPermissions](/bots/api/types/chatpermissions.md): Describes actions that a non-administrator user is allowed to take in a chat.
+- [Birthdate](/bots/api/types/birthdate.md): Describes the birthdate of a user.
+- [BusinessIntro](/bots/api/types/businessintro.md): Contains information about the start page settings of a Telegram Business account.
+- [BusinessLocation](/bots/api/types/businesslocation.md): Contains information about the location of a Telegram Business account.
+- [BusinessOpeningHoursInterval](/bots/api/types/businessopeninghoursinterval.md): Describes an interval of time during which a business is open.
+- [BusinessOpeningHours](/bots/api/types/businessopeninghours.md): Describes the opening hours of a business.
+- [UserRating](/bots/api/types/userrating.md): This object describes the rating of a user based on their Telegram Star spending.
+- [AreaPosition](/bots/api/types/areaposition.md): Describes the position of a rectangle area on a story media or a TON wallet card.
+- [TonNft](/bots/api/types/tonnft.md): an NFT in the TON blockchain.
+- [TonNftAttribute](/bots/api/types/tonnftattribute.md): an attribute of an NFT in the TON blockchain.
+- [TonWalletCardSticker](/bots/api/types/tonwalletcardsticker.md): This object describes a sticker on a TON wallet card.
+- [TonWalletCard](/bots/api/types/tonwalletcard.md): This object describes a TON wallet card, which is shown on the profile page of a user to everyone.
+- [EmojiType](/bots/api/types/emojitype.md): This object describes an emoji.
+- [EmojiTypeEmoji](/bots/api/types/emojitypeemoji.md): A regular emoji.
+- [EmojiTypeCustomEmoji](/bots/api/types/emojitypecustomemoji.md): A custom emoji.
+- [ChatShareTheme](/bots/api/types/chatsharetheme.md): This object describes the theme of the screen for sharing a link to a user or a chat.
+- [ChatShareThemeEmoji](/bots/api/types/chatsharethemeemoji.md): The theme with emoji placed on a background.
+- [ChatShareThemeUniqueGift](/bots/api/types/chatsharethemeuniquegift.md): The theme based on a unique gift owned by the user or the chat.
+- [ChatShareThemeBackdrops](/bots/api/types/chatsharethemebackdrops.md): This object contains a list of backdrops, which can be used as the background of a theme of the screen for sharing a link to a user or a chat.
+- [ChatShareThemeBackdrop](/bots/api/types/chatsharethemebackdrop.md): This object describes a backdrop, which can be used as the background of a theme of the screen for sharing a link to a user or a chat.
+- [LocationAddress](/bots/api/types/locationaddress.md): Describes the physical address of a location.
+- [StoryAreaType](/bots/api/types/storyareatype.md): Describes the type of a clickable area on a story.
+- [StoryAreaTypeLocation](/bots/api/types/storyareatypelocation.md): Describes a story area pointing to a location.
+- [StoryAreaTypeSuggestedReaction](/bots/api/types/storyareatypesuggestedreaction.md): Describes a story area pointing to a suggested reaction.
+- [StoryAreaTypeLink](/bots/api/types/storyareatypelink.md): Describes a story area pointing to an HTTP or tg:// link.
+- [StoryAreaTypeWeather](/bots/api/types/storyareatypeweather.md): Describes a story area containing weather information.
+- [StoryAreaTypeUniqueGift](/bots/api/types/storyareatypeuniquegift.md): Describes a story area pointing to a unique gift.
+- [StoryArea](/bots/api/types/storyarea.md): Describes a clickable area on a story media.
+- [ChatLocation](/bots/api/types/chatlocation.md): Represents a location to which a chat is connected.
+- [ReactionType](/bots/api/types/reactiontype.md): This object describes the type of a reaction.
+- [ReactionTypeEmoji](/bots/api/types/reactiontypeemoji.md): The reaction is based on an emoji.
+- [ReactionTypeCustomEmoji](/bots/api/types/reactiontypecustomemoji.md): The reaction is based on a custom emoji.
+- [ReactionTypePaid](/bots/api/types/reactiontypepaid.md): The reaction is paid.
+- [ReactionCount](/bots/api/types/reactioncount.md): Represents a reaction added to a message along with the number of times it was added.
+- [MessageReactionUpdated](/bots/api/types/messagereactionupdated.md): a change of a reaction on a message performed by a user.
+- [MessageReactionCountUpdated](/bots/api/types/messagereactioncountupdated.md): reaction changes on a message with anonymous reactions.
+- [ForumTopic](/bots/api/types/forumtopic.md): a forum topic.
+- [GiftBackground](/bots/api/types/giftbackground.md): This object describes the background of a gift.
+- [Gift](/bots/api/types/gift.md): a gift that can be sent by the bot.
+- [Gifts](/bots/api/types/gifts.md): a list of gifts.
+- [UniqueGiftModel](/bots/api/types/uniquegiftmodel.md): This object describes the model of a unique gift.
+- [UniqueGiftSymbol](/bots/api/types/uniquegiftsymbol.md): This object describes the symbol shown on the pattern of a unique gift.
+- [UniqueGiftBackdropColors](/bots/api/types/uniquegiftbackdropcolors.md): This object describes the colors of the backdrop of a unique gift.
+- [UniqueGiftBackdrop](/bots/api/types/uniquegiftbackdrop.md): This object describes the backdrop of a unique gift.
+- [UniqueGiftColors](/bots/api/types/uniquegiftcolors.md): This object contains information about the color scheme for a user's name, message replies and link previews based on a unique gift.
+- [UniqueGift](/bots/api/types/uniquegift.md): This object describes a unique gift that was upgraded from a regular gift.
+- [GiftInfo](/bots/api/types/giftinfo.md): Describes a service message about a regular gift that was sent or received.
+- [UniqueGiftInfo](/bots/api/types/uniquegiftinfo.md): Describes a service message about a unique gift that was sent or received.
+- [OwnedGift](/bots/api/types/ownedgift.md): This object describes a gift received and owned by a user or a chat.
+- [OwnedGiftRegular](/bots/api/types/ownedgiftregular.md): Describes a regular gift owned by a user or a chat.
+- [OwnedGiftUnique](/bots/api/types/ownedgiftunique.md): Describes a unique gift received and owned by a user or a chat.
+- [OwnedGifts](/bots/api/types/ownedgifts.md): Contains the list of gifts received and owned by a user or a chat.
+- [BotAccessSettings](/bots/api/types/botaccesssettings.md): This object describes the access settings of a bot.
+- [AcceptedGiftTypes](/bots/api/types/acceptedgifttypes.md): This object describes the types of gifts that can be gifted to a user or a chat.
+- [StarAmount](/bots/api/types/staramount.md): Describes an amount of Telegram Stars.
+- [BotCommand](/bots/api/types/botcommand.md): a bot command.
+- [BotCommandScope](/bots/api/types/botcommandscope.md): the scope to which bot commands are applied.
+- [BotCommandScopeDefault](/bots/api/types/botcommandscopedefault.md): Represents the default scope of bot commands.
+- [BotCommandScopeAllPrivateChats](/bots/api/types/botcommandscopeallprivatechats.md): Represents the scope of bot commands, covering all private chats.
+- [BotCommandScopeAllGroupChats](/bots/api/types/botcommandscopeallgroupchats.md): Represents the scope of bot commands, covering all group and supergroup chats.
+- [BotCommandScopeAllChatAdministrators](/bots/api/types/botcommandscopeallchatadministrators.md): Represents the scope of bot commands, covering all group and supergroup chat administrators.
+- [BotCommandScopeChat](/bots/api/types/botcommandscopechat.md): Represents the scope of bot commands, covering a specific chat.
+- [BotCommandScopeChatAdministrators](/bots/api/types/botcommandscopechatadministrators.md): Represents the scope of bot commands, covering all administrators of a specific group or supergroup chat.
+- [BotCommandScopeChatMember](/bots/api/types/botcommandscopechatmember.md): Represents the scope of bot commands, covering a specific member of a group or supergroup chat.
+- [BotName](/bots/api/types/botname.md): the bot's name.
+- [BotDescription](/bots/api/types/botdescription.md): the bot's description.
+- [BotShortDescription](/bots/api/types/botshortdescription.md): the bot's short description.
+- [MenuButton](/bots/api/types/menubutton.md): This object describes the bot's menu button in a private chat.
+- [MenuButtonCommands](/bots/api/types/menubuttoncommands.md): Represents a menu button, which opens the bot's list of commands.
+- [MenuButtonWebApp](/bots/api/types/menubuttonwebapp.md): Represents a menu button, which launches a Web App.
+- [MenuButtonDefault](/bots/api/types/menubuttondefault.md): Describes that no specific value for the menu button was set.
+- [ChatBoostSource](/bots/api/types/chatboostsource.md): This object describes the source of a chat boost.
+- [ChatBoostSourcePremium](/bots/api/types/chatboostsourcepremium.md): The boost was obtained by subscribing to Telegram Premium or by gifting a Telegram Premium subscription to another user.
+- [ChatBoostSourceGiftCode](/bots/api/types/chatboostsourcegiftcode.md): The boost was obtained by the creation of Telegram Premium gift codes to boost a chat.
+- [ChatBoostSourceGiveaway](/bots/api/types/chatboostsourcegiveaway.md): The boost was obtained by the creation of a Telegram Premium or a Telegram Star giveaway.
+- [ChatBoost](/bots/api/types/chatboost.md): This object contains information about a chat boost.
+- [ChatBoostUpdated](/bots/api/types/chatboostupdated.md): a boost added to a chat or changed.
+- [ChatBoostRemoved](/bots/api/types/chatboostremoved.md): a boost removed from a chat.
+- [ChatOwnerLeft](/bots/api/types/chatownerleft.md): Describes a service message about the chat owner leaving the chat.
+- [ChatOwnerChanged](/bots/api/types/chatownerchanged.md): Describes a service message about an ownership change in the chat.
+- [UserChatBoosts](/bots/api/types/userchatboosts.md): a list of boosts added to a chat by a user.
+- [BusinessBotRights](/bots/api/types/businessbotrights.md): Represents the rights of a business bot.
+- [BusinessConnection](/bots/api/types/businessconnection.md): Describes the connection of the bot with a business account.
+- [BusinessMessagesDeleted](/bots/api/types/businessmessagesdeleted.md): This object is received when messages are deleted from a connected business account.
+- [SentWebAppMessage](/bots/api/types/sentwebappmessage.md): Describes an inline message sent by a Web App on behalf of a user.
+- [SentGuestMessage](/bots/api/types/sentguestmessage.md): Describes an inline message sent by a guest bot.
+- [PreparedInlineMessage](/bots/api/types/preparedinlinemessage.md): Describes an inline message to be sent by a user of a Mini App.
+- [PreparedKeyboardButton](/bots/api/types/preparedkeyboardbutton.md): Describes a keyboard button to be used by a user of a Mini App.
+- [ResponseParameters](/bots/api/types/responseparameters.md): Describes why a request was unsuccessful.
+- [InputMedia](/bots/api/types/inputmedia.md): the content of a media message to be sent.
+- [InputMediaAnimation](/bots/api/types/inputmediaanimation.md): Represents an animation file (GIF or H.264/MPEG-4 AVC video without sound) to be sent.
+- [InputMediaAudio](/bots/api/types/inputmediaaudio.md): Represents an audio file to be treated as music to be sent.
+- [InputMediaDocument](/bots/api/types/inputmediadocument.md): Represents a general file to be sent.
+- [InputMediaLink](/bots/api/types/inputmedialink.md): Represents an HTTP link to be sent.
+- [InputMediaLivePhoto](/bots/api/types/inputmedialivephoto.md): Represents a live photo to be sent.
+- [InputMediaLocation](/bots/api/types/inputmedialocation.md): Represents a location to be sent.
+- [InputMediaPhoto](/bots/api/types/inputmediaphoto.md): Represents a photo to be sent.
+- [InputMediaSticker](/bots/api/types/inputmediasticker.md): Represents a sticker file to be sent.
+- [InputMediaVenue](/bots/api/types/inputmediavenue.md): Represents a venue to be sent.
+- [InputMediaVideo](/bots/api/types/inputmediavideo.md): Represents a video to be sent.
+- [InputMediaVoiceNote](/bots/api/types/inputmediavoicenote.md): Represents a voice message file to be sent.
+- [InputFile](/bots/api/types/inputfile.md): the contents of a file to be uploaded.
+- [InputPaidMedia](/bots/api/types/inputpaidmedia.md): This object describes the paid media to be sent.
+- [InputPaidMediaLivePhoto](/bots/api/types/inputpaidmedialivephoto.md): The paid media to send is a live photo.
+- [InputPaidMediaPhoto](/bots/api/types/inputpaidmediaphoto.md): The paid media to send is a photo.
+- [InputPaidMediaVideo](/bots/api/types/inputpaidmediavideo.md): The paid media to send is a video.
+- [InputProfilePhoto](/bots/api/types/inputprofilephoto.md): This object describes a profile photo to set.
+- [InputProfilePhotoStatic](/bots/api/types/inputprofilephotostatic.md): A static profile photo in the .JPG format.
+- [InputProfilePhotoAnimated](/bots/api/types/inputprofilephotoanimated.md): An animated profile photo in the MPEG4 format.
+- [InputStoryContent](/bots/api/types/inputstorycontent.md): This object describes the content of a story to post.
+- [InputStoryContentPhoto](/bots/api/types/inputstorycontentphoto.md): Describes a photo to post as a story.
+- [InputStoryContentVideo](/bots/api/types/inputstorycontentvideo.md): Describes a video to post as a story.
+
+## Stickers
+
+- [Sticker](/bots/api/types/sticker.md): a sticker.
+- [StickerSet](/bots/api/types/stickerset.md): a sticker set.
+- [MaskPosition](/bots/api/types/maskposition.md): This object describes the position on faces where a mask should be placed by default.
+- [InputSticker](/bots/api/types/inputsticker.md): This object describes a sticker to be added to a sticker set.
+
+## Inline mode
+
+- [InlineQuery](/bots/api/types/inlinequery.md): an incoming inline query.
+- [InlineQueryResultsButton](/bots/api/types/inlinequeryresultsbutton.md): a button to be shown above inline query results.
+- [InlineQueryResult](/bots/api/types/inlinequeryresult.md): one result of an inline query.
+- [InlineQueryResultArticle](/bots/api/types/inlinequeryresultarticle.md): Represents a link to an article or web page.
+- [InlineQueryResultPhoto](/bots/api/types/inlinequeryresultphoto.md): Represents a link to a photo.
+- [InlineQueryResultGif](/bots/api/types/inlinequeryresultgif.md): Represents a link to an animated GIF file.
+- [InlineQueryResultMpeg4Gif](/bots/api/types/inlinequeryresultmpeg4gif.md): Represents a link to a video animation (H.264/MPEG-4 AVC video without sound).
+- [InlineQueryResultVideo](/bots/api/types/inlinequeryresultvideo.md): Represents a link to a page containing an embedded video player or a video file.
+- [InlineQueryResultAudio](/bots/api/types/inlinequeryresultaudio.md): Represents a link to an MP3 audio file.
+- [InlineQueryResultVoice](/bots/api/types/inlinequeryresultvoice.md): Represents a link to a voice recording in an .OGG container encoded with OPUS.
+- [InlineQueryResultDocument](/bots/api/types/inlinequeryresultdocument.md): Represents a link to a file.
+- [InlineQueryResultLocation](/bots/api/types/inlinequeryresultlocation.md): Represents a location on a map.
+- [InlineQueryResultVenue](/bots/api/types/inlinequeryresultvenue.md): Represents a venue.
+- [InlineQueryResultContact](/bots/api/types/inlinequeryresultcontact.md): Represents a contact with a phone number.
+- [InlineQueryResultGame](/bots/api/types/inlinequeryresultgame.md): Represents a Game.
+- [InlineQueryResultCachedPhoto](/bots/api/types/inlinequeryresultcachedphoto.md): Represents a link to a photo stored on the Telegram servers.
+- [InlineQueryResultCachedGif](/bots/api/types/inlinequeryresultcachedgif.md): Represents a link to an animated GIF file stored on the Telegram servers.
+- [InlineQueryResultCachedMpeg4Gif](/bots/api/types/inlinequeryresultcachedmpeg4gif.md): Represents a link to a video animation (H.264/MPEG-4 AVC video without sound) stored on the Telegram servers.
+- [InlineQueryResultCachedSticker](/bots/api/types/inlinequeryresultcachedsticker.md): Represents a link to a sticker stored on the Telegram servers.
+- [InlineQueryResultCachedDocument](/bots/api/types/inlinequeryresultcacheddocument.md): Represents a link to a file stored on the Telegram servers.
+- [InlineQueryResultCachedVideo](/bots/api/types/inlinequeryresultcachedvideo.md): Represents a link to a video file stored on the Telegram servers.
+- [InlineQueryResultCachedVoice](/bots/api/types/inlinequeryresultcachedvoice.md): Represents a link to a voice message stored on the Telegram servers.
+- [InlineQueryResultCachedAudio](/bots/api/types/inlinequeryresultcachedaudio.md): Represents a link to an MP3 audio file stored on the Telegram servers.
+- [InputMessageContent](/bots/api/types/inputmessagecontent.md): the content of a message to be sent as a result of an inline query.
+- [InputTextMessageContent](/bots/api/types/inputtextmessagecontent.md): Represents the content of a text message to be sent as the result of an inline query.
+- [InputRichMessageContent](/bots/api/types/inputrichmessagecontent.md): Represents the content of a rich message to be sent as the result of an inline query.
+- [InputLocationMessageContent](/bots/api/types/inputlocationmessagecontent.md): Represents the content of a location message to be sent as the result of an inline query.
+- [InputVenueMessageContent](/bots/api/types/inputvenuemessagecontent.md): Represents the content of a venue message to be sent as the result of an inline query.
+- [InputContactMessageContent](/bots/api/types/inputcontactmessagecontent.md): Represents the content of a contact message to be sent as the result of an inline query.
+- [InputInvoiceMessageContent](/bots/api/types/inputinvoicemessagecontent.md): Represents the content of an invoice message to be sent as the result of an inline query.
+- [InputWidgetMessageContent](/bots/api/types/inputwidgetmessagecontent.md): Represents the content of a message with an HTML widget to be sent as the result of an inline query.
+- [InputSharedWidgetMessageContent](/bots/api/types/inputsharedwidgetmessagecontent.md): Represents the content of a message with a shared widget to be sent as the result of an inline query.
+- [ChosenInlineResult](/bots/api/types/choseninlineresult.md): Represents a result of an inline query that was chosen by the user and sent to their chat partner.
+
+## Payments
+
+- [LabeledPrice](/bots/api/types/labeledprice.md): a portion of the price for goods or services.
+- [Invoice](/bots/api/types/invoice.md): This object contains basic information about an invoice.
+- [ShippingAddress](/bots/api/types/shippingaddress.md): a shipping address.
+- [OrderInfo](/bots/api/types/orderinfo.md): information about an order.
+- [ShippingOption](/bots/api/types/shippingoption.md): one shipping option.
+- [SuccessfulPayment](/bots/api/types/successfulpayment.md): This object contains basic information about a successful payment.
+- [RefundedPayment](/bots/api/types/refundedpayment.md): This object contains basic information about a refunded payment.
+- [ShippingQuery](/bots/api/types/shippingquery.md): This object contains information about an incoming shipping query.
+- [PreCheckoutQuery](/bots/api/types/precheckoutquery.md): This object contains information about an incoming pre-checkout query.
+- [PaidMediaPurchased](/bots/api/types/paidmediapurchased.md): This object contains information about a paid media purchase.
+- [RevenueWithdrawalState](/bots/api/types/revenuewithdrawalstate.md): This object describes the state of a revenue withdrawal operation.
+- [RevenueWithdrawalStatePending](/bots/api/types/revenuewithdrawalstatepending.md): The withdrawal is in progress.
+- [RevenueWithdrawalStateSucceeded](/bots/api/types/revenuewithdrawalstatesucceeded.md): The withdrawal succeeded.
+- [RevenueWithdrawalStateFailed](/bots/api/types/revenuewithdrawalstatefailed.md): The withdrawal failed and the transaction was refunded.
+- [AffiliateInfo](/bots/api/types/affiliateinfo.md): Contains information about the affiliate that received a commission via this transaction.
+- [TransactionPartner](/bots/api/types/transactionpartner.md): This object describes the source of a transaction, or its recipient for outgoing transactions.
+- [TransactionPartnerUser](/bots/api/types/transactionpartneruser.md): Describes a transaction with a user.
+- [TransactionPartnerChat](/bots/api/types/transactionpartnerchat.md): Describes a transaction with a chat.
+- [TransactionPartnerAffiliateProgram](/bots/api/types/transactionpartneraffiliateprogram.md): Describes the affiliate program that issued the affiliate commission received via this transaction.
+- [TransactionPartnerFragment](/bots/api/types/transactionpartnerfragment.md): Describes a withdrawal transaction with Fragment.
+- [TransactionPartnerTelegramAds](/bots/api/types/transactionpartnertelegramads.md): Describes a withdrawal transaction to the Telegram Ads platform.
+- [TransactionPartnerTelegramApi](/bots/api/types/transactionpartnertelegramapi.md): Describes a transaction with payment for paid broadcasting.
+- [TransactionPartnerOther](/bots/api/types/transactionpartnerother.md): Describes a transaction with an unknown source or recipient.
+- [StarTransaction](/bots/api/types/startransaction.md): Describes a Telegram Star transaction.
+- [StarTransactions](/bots/api/types/startransactions.md): Contains a list of Telegram Star transactions.
+
+## Telegram Passport
+
+- [PassportData](/bots/api/types/passportdata.md): Describes Telegram Passport data shared with the bot by the user.
+- [PassportFile](/bots/api/types/passportfile.md): a file uploaded to Telegram Passport.
+- [EncryptedPassportElement](/bots/api/types/encryptedpassportelement.md): Describes documents or other Telegram Passport elements shared with the bot by the user.
+- [EncryptedCredentials](/bots/api/types/encryptedcredentials.md): Describes data required for decrypting and authenticating EncryptedPassportElement.
+- [PassportElementError](/bots/api/types/passportelementerror.md): an error in the Telegram Passport element which was submitted that should be resolved by the user.
+- [PassportElementErrorDataField](/bots/api/types/passportelementerrordatafield.md): Represents an issue in one of the data fields that was provided by the user.
+- [PassportElementErrorFrontSide](/bots/api/types/passportelementerrorfrontside.md): Represents an issue with the front side of a document.
+- [PassportElementErrorReverseSide](/bots/api/types/passportelementerrorreverseside.md): Represents an issue with the reverse side of a document.
+- [PassportElementErrorSelfie](/bots/api/types/passportelementerrorselfie.md): Represents an issue with the selfie with a document.
+- [PassportElementErrorFile](/bots/api/types/passportelementerrorfile.md): Represents an issue with a document scan.
+- [PassportElementErrorFiles](/bots/api/types/passportelementerrorfiles.md): Represents an issue with a list of scans.
+- [PassportElementErrorTranslationFile](/bots/api/types/passportelementerrortranslationfile.md): Represents an issue with one of the files that constitute the translation of a document.
+- [PassportElementErrorTranslationFiles](/bots/api/types/passportelementerrortranslationfiles.md): Represents an issue with the translated version of a document.
+- [PassportElementErrorUnspecified](/bots/api/types/passportelementerrorunspecified.md): Represents an issue in an unspecified place.
+
+## Games
+
+- [Game](/bots/api/types/game.md): a game.
+- [CallbackGame](/bots/api/types/callbackgame.md): A placeholder, currently holds no information.
+- [GameHighScore](/bots/api/types/gamehighscore.md): one row of the high scores table for a game.
