@@ -1,3 +1,4 @@
+import copy
 import hashlib
 import importlib.util
 import io
@@ -5,11 +6,13 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+FIXTURE = ROOT / "tests/bot_api_watch/fixtures/bot-api-10.5"
 spec = importlib.util.spec_from_file_location("watch", ROOT / "scripts/bot_api_watch.py")
 watch = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(watch)
@@ -24,6 +27,15 @@ def sample(version="10.5"):
             {"name": "id", "types": ["Integer"], "required": True}]}}}
 
 
+def union_sample(variants, version="10.5"):
+    data = sample(version)
+    data["types"]["RichText"] = {"name": "RichText", "subtypes": list(variants)}
+    data["types"]["RichTextBold"] = {
+        "name": "RichTextBold", "subtype_of": ["RichText"],
+        "fields": [{"name": "text", "types": ["RichText"], "required": True}]}
+    return data
+
+
 def normalize(data, baseline=None):
     return watch.normalize(data, SHA, "**" + data["version"] + "**",
                            "[getMe](/bots/api/methods/getme.md)",
@@ -35,6 +47,29 @@ def make_candidate_snapshot(version="10.6"):
     snap = normalize(sample(version))
     snap["source_sha256"] = "b" * 64
     return snap, watch.semantic_digest(snap)
+
+
+def write_inputs(directory, data):
+    directory.mkdir()
+    (directory / "sha.txt").write_text(SHA + "\n")
+    (directory / "api.json").write_text(json.dumps(data))
+    (directory / "changelog.md").write_text("**" + data["version"] + "**\n")
+    (directory / "official.md").write_text("[getMe](/bots/api/methods/getme.md)\n")
+    (directory / "types.md").write_text("[User](/bots/api/types/user.md)\n")
+
+
+def fake_native(directory):
+    (directory / "payloads").mkdir(parents=True)
+    (directory / "types").mkdir()
+    (directory / "payloads/get_me.rs").write_text("pub GetMe (GetMeSetters) => User {}\n")
+    (directory / "types/user.rs").write_text("pub struct User;\n")
+    return directory
+
+
+def run_watch(*args):
+    return subprocess.run(
+        [sys.executable, str(ROOT / "scripts/bot_api_watch.py"), *map(str, args)],
+        cwd=ROOT, capture_output=True, text=True, timeout=60)
 
 
 class FakeResponse:
@@ -109,7 +144,7 @@ class WatchTests(unittest.TestCase):
 
     def test_union_links_and_version_normalization(self):
         data = sample()
-        data["types"]["User"]["subtypes"] = ["Array of Integer"]
+        data["types"]["User"]["subtypes"] = ["Array of Nonexistent"]
         with self.assertRaises(ValueError):
             normalize(data)
         data = sample()
@@ -118,6 +153,157 @@ class WatchTests(unittest.TestCase):
             normalize(data)
         # 10.5.0 -> 10.5 is equivalent, not a regression.
         self.assertEqual(watch.changes(normalize(sample("10.5.0")), normalize(sample("10.5"))), [])
+
+    def test_recursive_union_preserves_variants(self):
+        variants = ["String", "Array of RichText", "Array of Array of RichText", "RichTextBold"]
+        first = normalize(union_sample(variants))
+        preserved = first["types"]["RichText"]["subtypes"]
+        self.assertEqual(preserved, sorted(variants))
+        second = normalize(union_sample(preserved))
+        self.assertEqual(second["types"]["RichText"]["subtypes"], preserved)
+        self.assertEqual(watch.changes(first, second), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bot-api.json"
+            watch.dump_snapshot(path, first)
+            self.assertEqual(json.loads(path.read_text()), first)
+
+    def test_array_edge_is_not_an_inheritance_cycle(self):
+        data = sample()
+        data["types"]["A"] = {"name": "A", "subtypes": ["Array of B"]}
+        data["types"]["B"] = {"name": "B", "subtypes": ["A"]}
+        normalize(data)
+
+    def test_invalid_union_variants_rejected(self):
+        cases = [
+            ("Array of Unknown", "invalid subtypes reference"),
+            ("Number", "invalid subtypes reference"),
+            ("Array of ", "invalid RichText subtypes"),
+            ("Array  of String", "invalid RichText subtypes"),
+            ("String or Integer", "invalid RichText subtypes"),
+            ("RichText", "invalid subtypes reference"),
+        ]
+        for variant, message in cases:
+            with self.subTest(variant=variant), self.assertRaisesRegex(ValueError, message):
+                normalize(union_sample([variant]))
+
+    def test_invalid_subtype_of_rejected(self):
+        for parent in ("Array of RichText", "String", "Unknown", "RichTextBold"):
+            data = union_sample(["String"])
+            data["types"]["RichTextBold"]["subtype_of"] = [parent]
+            with self.subTest(parent=parent), self.assertRaisesRegex(ValueError, "invalid subtype_of reference"):
+                normalize(data)
+
+    def test_inheritance_cycles_rejected(self):
+        for key in ("subtypes", "subtype_of"):
+            data = sample()
+            data["types"]["A"] = {"name": "A", key: ["B"]}
+            data["types"]["B"] = {"name": "B", key: ["A"]}
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "cycle"):
+                normalize(data)
+
+    def test_union_variant_delta(self):
+        smaller = ["String", "RichTextBold"]
+        larger = ["String", "Array of RichText", "RichTextBold"]
+        old, new = normalize(union_sample(smaller)), normalize(union_sample(larger))
+        for before, after in ((old, new), (new, old)):
+            self.assertEqual(watch.changes(before, after), [{
+                "kind": "types", "symbol": "RichText", "change": "subtypes",
+                "before": before["types"]["RichText"]["subtypes"],
+                "after": after["types"]["RichText"]["subtypes"]}])
+        reordered = normalize(union_sample(reversed(larger), version="10.5.0"))
+        self.assertEqual(watch.changes(new, reordered), [])
+
+    def test_enum_hint_drift_on_same_source_is_flagged(self):
+        old, _ = make_candidate_snapshot("10.5")
+        new = copy.deepcopy(old)
+        new["types"]["User"]["fields"]["type"]["enum_hint"] = ["a", "b", "c"]
+        delta, flags = watch.changes_with_flags(old, new)
+        self.assertEqual(len(delta), 1)
+        self.assertEqual(flags, [watch.ENUM_DRIFT_FLAG])
+        with self.assertRaises(ValueError):
+            watch.changes(old, new)
+        # A different or unknown source is an ordinary upstream change.
+        for source_sha256 in ("c" * 64, None):
+            other = dict(new, source_sha256=source_sha256)
+            self.assertEqual(watch.changes_with_flags(old, other)[1], [])
+        # Any other structural change alongside the hint is not hint-only drift.
+        mixed = copy.deepcopy(new)
+        mixed["types"]["User"]["fields"]["id"]["required"] = False
+        self.assertNotIn(watch.ENUM_DRIFT_FLAG, watch.changes_with_flags(old, mixed)[1])
+        added = copy.deepcopy(new)
+        added["methods"]["other"] = {"fields": {}, "returns": ["User"]}
+        self.assertNotIn(watch.ENUM_DRIFT_FLAG, watch.changes_with_flags(old, added)[1])
+
+    def test_failure_before_candidate_writes_diagnostic(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            inputs, out = directory / "inputs", directory / "out"
+            write_inputs(inputs, union_sample(["Array of Unknown"]))
+            result = run_watch("--input-dir", inputs, "--out", out, "--bootstrap")
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertEqual({p.name for p in out.iterdir()}, {"failure.json", "report.md"})
+            failure = json.loads((out / "failure.json").read_text())
+            self.assertEqual(failure["stage"], "normalize")
+            self.assertEqual(failure["version"], "10.5")
+            self.assertEqual(failure["source_commit"], SHA)
+            self.assertEqual(failure["source_sha256"],
+                             hashlib.sha256((inputs / "api.json").read_bytes()).hexdigest())
+            self.assertIn("invalid subtypes reference", failure["reason"])
+            self.assertIn("invalid subtypes reference", (out / "report.md").read_text())
+
+    def test_baseline_load_failure_and_existing_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            out = directory / "out"
+            result = run_watch("--baseline", directory / "missing.json", "--out", out)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            failure = json.loads((out / "failure.json").read_text())
+            self.assertEqual(failure["stage"], "load-baseline")
+            self.assertIsNone(failure["version"])
+            before = {p.name: p.read_bytes() for p in out.iterdir()}
+            again = run_watch("--baseline", directory / "missing.json", "--out", out)
+            self.assertEqual(again.returncode, 1)
+            self.assertIn("already exists", again.stderr)
+            self.assertEqual({p.name: p.read_bytes() for p in out.iterdir()}, before)
+
+    def test_flagged_candidate_keeps_manifest_and_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            inputs, first, second = directory / "inputs", directory / "first", directory / "second"
+            native = fake_native(directory / "native")
+            write_inputs(inputs, sample())
+            result = run_watch("--input-dir", inputs, "--out", first, "--native-src", native, "--bootstrap")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            baseline = json.loads((first / "bot-api.json").read_text())
+            baseline["types"]["User"]["fields"]["type"]["enum_hint"] = ["a"]
+            watch.dump_snapshot(directory / "baseline.json", baseline)
+            result = run_watch("--input-dir", inputs, "--out", second, "--native-src", native,
+                               "--baseline", directory / "baseline.json")
+            self.assertEqual(result.returncode, 1, result.stderr)
+            manifest = json.loads((second / "manifest.json").read_text())
+            self.assertFalse(manifest["publish_allowed"])
+            self.assertIn(watch.ENUM_DRIFT_FLAG, manifest["review_flags"])
+            self.assertIn(watch.ENUM_DRIFT_FLAG, (second / "report.md").read_text())
+            self.assertFalse((second / "failure.json").exists())
+
+    def test_offline_fixture_end_to_end(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            out = directory / "out"
+            result = run_watch("--input-dir", FIXTURE, "--out", out, "--bootstrap",
+                               "--native-src", fake_native(directory / "native"))
+            self.assertTrue((out / "manifest.json").is_file(), result.stderr)
+            manifest = json.loads((out / "manifest.json").read_text())
+            self.assertEqual(result.returncode, 0 if manifest["publish_allowed"] else 1, result.stderr)
+            self.assertFalse(manifest["inventory_unavailable"])
+            self.assertEqual(watch.version_key(manifest["version"]), (10, 5))
+            self.assertTrue((out / "report.md").is_file())
+            self.assertFalse((out / "failure.json").exists())
+            source = json.loads((FIXTURE / "api.json").read_text())
+            candidate = json.loads((out / "bot-api.json").read_text())
+            for name, row in source["types"].items():
+                if "subtypes" in row:
+                    self.assertEqual(candidate["types"][name]["subtypes"], sorted(row["subtypes"]))
 
     def test_truncated_http_response_rejected(self):
         with self.assertRaises(ValueError):
